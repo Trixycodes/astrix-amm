@@ -16,6 +16,7 @@ import {
   type AlertConfig,
   type PoolEvent,
 } from "./indexer.js";
+import { MemoryStore } from "./store/memory.js";
 import { asSeconds, type Seconds } from "./time.js";
 
 /** Fixed "now" (seconds) so tests don't depend on the wall clock. */
@@ -335,22 +336,37 @@ describe("health alerts", () => {
     assert.equal(above.getPoolHealth("p1")!.alertsFired.length, 1);
 
     // The first swap has no price history, so its deviation is 0 and any
-    // "below" config fires on it; only the second swap (2500 bps) is compared.
-    const secondSwapAlerts = (thresholdBps: number) => {
-      const below = makeIndexer();
-      below.setAlertConfig({ poolId: "p1", metric: "price_deviation", comparison: "below", thresholdBps });
-      below.indexEvent(swapEvent({ id: "below-dev-1", poolId: "p1" }));
-      const before = below.getPoolHealth("p1")!.alertsFired.length;
-      below.indexEvent(swapEvent({
-        id: "below-dev-2", poolId: "p1",
-        payload: { amountIn: 500, amountOut: 1000, fee: 5, token_in: "XLM", token_out: "USDC" },
-      }));
-      return below.getPoolHealth("p1")!.alertsFired.slice(before);
-    };
-    const fired = secondSwapAlerts(3000);
-    assert.equal(fired.length, 1);
-    assert.equal(fired[0].currentValue, 2500);
-    assert.deepEqual(secondSwapAlerts(2000), []);
+    // "below" config fires on it — that is the crossing (#1372). The second
+    // swap (2500 bps) is still below 3000, so it must not notify again; a
+    // swap that leaves the breach re-arms the alert for the next return
+    // below the threshold.
+    const below = makeIndexer();
+    below.setAlertConfig({ poolId: "p1", metric: "price_deviation", comparison: "below", thresholdBps: 3000 });
+    below.indexEvent(swapEvent({ id: "below-dev-1", poolId: "p1" }));
+    below.indexEvent(swapEvent({
+      id: "below-dev-2", poolId: "p1",
+      payload: { amountIn: 500, amountOut: 1000, fee: 5, token_in: "XLM", token_out: "USDC" },
+    }));
+    assert.equal(
+      below.getPoolHealth("p1")!.alertsFired.length, 1,
+      "staying below the threshold does not re-notify",
+    );
+    below.indexEvent(swapEvent({
+      id: "below-dev-3", poolId: "p1",
+      payload: { amountIn: 500, amountOut: 2000, fee: 5, token_in: "XLM", token_out: "USDC" },
+    }));
+    assert.equal(
+      below.getPoolHealth("p1")!.alertsFired.length, 1,
+      "leaving the breach does not notify",
+    );
+    below.indexEvent(swapEvent({
+      id: "below-dev-4", poolId: "p1",
+      payload: { amountIn: 500, amountOut: 1000, fee: 5, token_in: "XLM", token_out: "USDC" },
+    }));
+    assert.equal(
+      below.getPoolHealth("p1")!.alertsFired.length, 2,
+      "returning below the threshold notifies again",
+    );
   });
 
   it("does not fire a TVL alert while TVL is null", () => {
@@ -359,6 +375,233 @@ describe("health alerts", () => {
     idx.indexEvent(addLiquidityEvent({ id: "null-tvl-alert", poolId: "p1" }));
     assert.equal(idx.getPoolStats("p1")[0].tvl, null);
     assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 0);
+  });
+});
+
+// ── Repeat-fire suppression (notify on crossing, not per event) ──────────
+
+describe("alert repeat-fire suppression", () => {
+  it("fires exactly one alert across 10 consecutive over-threshold events", () => {
+    const idx = makeIndexer();
+    idx.setAlertConfig({ poolId: "p1", metric: "volume24h", thresholdValue: 100 });
+
+    let emitted = 0;
+    for (let i = 0; i < 10; i += 1) {
+      emitted += idx.indexEvent(swapEvent({ id: `over-${i}`, poolId: "p1" })).alerts.length;
+    }
+
+    assert.equal(emitted, 1, "only the threshold crossing notifies");
+    assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 1);
+  });
+
+  it("re-arms after a dip below the threshold and fires again on the next rise", () => {
+    const idx = makeIndexer();
+    idx.setAlertConfig({ poolId: "p1", metric: "tvl", thresholdValue: 10_000 });
+
+    // Cross upward: tvl 20_000 > 10_000.
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "t1", poolId: "p1",
+        payload: { amountA: 10_000, amountB: 10_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      1,
+    );
+    // Still over threshold (tvl 30_000): no repeat notification.
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "t2", poolId: "p1",
+        payload: { amountA: 5_000, amountB: 5_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      0,
+    );
+    // Dip below the threshold: remove the liquidity (tvl clamps to 0).
+    assert.equal(
+      idx.indexEvent(removeLiquidityEvent({
+        id: "t3", poolId: "p1",
+        payload: { amountA: 28_000, amountB: 28_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      0,
+    );
+    assert.ok((idx.getPoolStats("p1")[0].tvl ?? 0) <= 10_000, "tvl should be back under the threshold");
+
+    // Rise again: the fresh crossing notifies a second time.
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "t4", poolId: "p1",
+        payload: { amountA: 10_000, amountB: 10_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      1,
+    );
+    assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 2);
+  });
+
+  it("applies crossing suppression to the \"below\" comparison direction", () => {
+    const idx = makeIndexer();
+    idx.setAlertConfig({ poolId: "p1", metric: "tvl", comparison: "below", thresholdValue: 500 });
+
+    // tvl 200 < 500: crossing below notifies.
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "d1", poolId: "p1",
+        payload: { amountA: 100, amountB: 100, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      1,
+    );
+    // tvl 400 still below 500: suppressed.
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "d2", poolId: "p1",
+        payload: { amountA: 100, amountB: 100, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      0,
+    );
+    // tvl 2_400 >= 500: leaves the breach and re-arms (no notification).
+    assert.equal(
+      idx.indexEvent(addLiquidityEvent({
+        id: "d3", poolId: "p1",
+        payload: { amountA: 1_000, amountB: 1_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      0,
+    );
+    // tvl 0 < 500 again: fresh crossing below notifies a second time.
+    assert.equal(
+      idx.indexEvent(removeLiquidityEvent({
+        id: "d4", poolId: "p1",
+        payload: { amountA: 2_000, amountB: 2_000, tokenA: "XLM", tokenB: "USDC" },
+      })).alerts.length,
+      1,
+    );
+    assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 2);
+  });
+
+  it("re-arms when the comparison or threshold changes while the alert has fired", () => {
+    const idx = new PoolIndexer(() => NOW, {
+      p1: { tokenA: "XLM", tokenB: "USDC", tokenPrices: { XLM: 1, USDC: 1 } },
+    });
+    idx.setAlertConfig({ poolId: "p1", metric: "volume24h", thresholdValue: 100 });
+    assert.equal(idx.indexEvent(swapEvent({ id: "r1", poolId: "p1" })).alerts.length, 1);
+    assert.equal(idx.indexEvent(swapEvent({ id: "r2", poolId: "p1" })).alerts.length, 0);
+
+    // Same metric, new direction: volume is below 1_000_000, so the new alert is
+    // already in breach and must notify instead of inheriting the old fired state.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 1_000_000,
+    });
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "r3", poolId: "p1" })).alerts.length,
+      1,
+      "a new comparison starts armed",
+    );
+
+    // New threshold, same direction: also a fresh alert.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 2_000_000,
+    });
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "r4", poolId: "p1" })).alerts.length,
+      1,
+      "a new threshold starts armed",
+    );
+
+    // Re-saving an identical config keeps the fired state.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 2_000_000,
+    });
+    assert.equal(idx.indexEvent(swapEvent({ id: "r5", poolId: "p1" })).alerts.length, 0);
+  });
+
+  it("treats an explicit null cooldownSeconds as no cooldown", () => {
+    const idx = new PoolIndexer(() => NOW);
+    const stored = idx.setAlertConfig({
+      poolId: "p1",
+      metric: "volume24h",
+      thresholdValue: 100,
+      cooldownSeconds: null as unknown as number,
+    });
+    assert.equal("cooldownSeconds" in stored, false);
+  });
+
+  it("re-notifies after cooldownSeconds while the metric stays over threshold", () => {
+    let now = NOW;
+    const idx = new PoolIndexer(() => now, {
+      p1: { tokenA: "XLM", tokenB: "USDC", tokenPrices: { XLM: 1, USDC: 1 } },
+    });
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", thresholdValue: 100, cooldownSeconds: 3600,
+    });
+
+    // Crossing notifies immediately.
+    assert.equal(idx.indexEvent(swapEvent({ id: "c1", poolId: "p1", timestamp: now })).alerts.length, 1);
+    // Inside the cooldown window: suppressed even though still over threshold.
+    now = at(60);
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "c2", poolId: "p1", timestamp: now })).alerts.length,
+      0,
+      "still inside the cooldown window",
+    );
+    now = at(3599);
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "c3", poolId: "p1", timestamp: now })).alerts.length,
+      0,
+      "one second short of the window",
+    );
+    // Window elapsed: re-notify without a dip.
+    now = at(3600);
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "c4", poolId: "p1", timestamp: now })).alerts.length,
+      1,
+      "elapsed cooldown re-notifies",
+    );
+    assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 2);
+    // Re-enters the window after the re-notify.
+    now = at(3660);
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "c5", poolId: "p1", timestamp: now })).alerts.length,
+      0,
+      "cooldown restarts after each notification",
+    );
+  });
+
+  it("does not re-spam the same incident after a restart (persisted last-fired marker)", async () => {
+    const store = new MemoryStore();
+    const now = NOW;
+    const poolConfigs = { p1: { tokenA: "XLM", tokenB: "USDC", tokenPrices: { XLM: 1, USDC: 1 } } };
+    const config = { poolId: "p1", metric: "volume24h" as const, thresholdValue: 100 };
+
+    const before = new PoolIndexer(() => now, poolConfigs);
+    before.setAlertConfig(config);
+    await store.setAlertConfig(config);
+    for (let i = 0; i < 3; i += 1) {
+      const event = {
+        ...swapEvent({ id: `pre-${i}`, poolId: "p1", timestamp: now }),
+        ledger: i + 1, txHash: `tx-${i}`, eventIndex: 0,
+      };
+      const update = before.indexEvent(event);
+      await store.appendEvent(event);
+      for (const alert of update.alerts) await store.recordAlert(alert);
+    }
+    assert.equal((await store.getFiredAlerts()).length, 1, "the crossing was persisted");
+
+    const after = new PoolIndexer(() => now, poolConfigs);
+    await after.rebuild(store);
+    assert.equal(after.getPoolHealth("p1")!.alertsFired.length, 1, "history restored from the store");
+
+    const next = after.indexEvent(swapEvent({ id: "post-restart", poolId: "p1", timestamp: now }));
+    assert.equal(next.alerts.length, 0, "an ongoing incident must not notify again after restart");
+    assert.equal(after.getPoolHealth("p1")!.alertsFired.length, 1);
+  });
+
+  it("rejects a negative or non-finite cooldownSeconds", () => {
+    const idx = makeIndexer();
+    assert.throws(
+      () => idx.setAlertConfig({ poolId: "p1", metric: "tvl", thresholdValue: 10, cooldownSeconds: -1 }),
+      InvalidThresholdError,
+    );
+    assert.throws(
+      () => idx.setAlertConfig({ poolId: "p1", metric: "tvl", thresholdValue: 10, cooldownSeconds: Number.NaN }),
+      InvalidThresholdError,
+    );
+    assert.deepEqual(idx.getAlertConfigs("p1"), []);
   });
 });
 

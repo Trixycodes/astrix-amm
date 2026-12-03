@@ -96,6 +96,8 @@ const MIGRATIONS = [
     ALTER TABLE alert_configs
     ADD COLUMN comparison TEXT NOT NULL DEFAULT 'above';
   `,
+  // v3: optional re-notify window for alert configs (repeat-fire fix, #1372).
+  `ALTER TABLE alert_configs ADD COLUMN cooldown_seconds REAL;`,
 ] as const;
 
 export class SqliteStore implements AnalyticsStore {
@@ -255,16 +257,18 @@ export class SqliteStore implements AnalyticsStore {
     const normalized = { ...config, comparison: config.comparison ?? "above" };
     this.db.prepare(`
       INSERT INTO alert_configs
-        (pool_id, metric, comparison, threshold_bps, threshold_value)
-      VALUES (@poolId, @metric, @comparison, @thresholdBps, @thresholdValue)
+        (pool_id, metric, comparison, threshold_bps, threshold_value, cooldown_seconds)
+      VALUES (@poolId, @metric, @comparison, @thresholdBps, @thresholdValue, @cooldownSeconds)
       ON CONFLICT(pool_id, metric) DO UPDATE SET
         comparison=excluded.comparison,
         threshold_bps=excluded.threshold_bps,
-        threshold_value=excluded.threshold_value
+        threshold_value=excluded.threshold_value,
+        cooldown_seconds=excluded.cooldown_seconds
     `).run({
       ...normalized,
       thresholdBps: normalized.thresholdBps ?? null,
       thresholdValue: normalized.thresholdValue ?? null,
+      cooldownSeconds: normalized.cooldownSeconds ?? null,
     });
     return normalized;
   }
@@ -394,6 +398,7 @@ function toAlertConfig(row: SqlRow): AlertConfig {
     comparison: row["comparison"] === "below" ? "below" : "above",
     thresholdBps: nullableNumber(row, "threshold_bps") ?? undefined,
     thresholdValue: nullableNumber(row, "threshold_value") ?? undefined,
+    cooldownSeconds: nullableNumber(row, "cooldown_seconds") ?? undefined,
   };
 }
 

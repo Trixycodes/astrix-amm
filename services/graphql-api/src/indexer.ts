@@ -45,6 +45,30 @@ export interface AlertConfig {
   comparison?: "above" | "below";
   thresholdBps?: number;
   thresholdValue?: number;
+  /**
+   * Optional re-notify window in seconds. Without it the alert notifies only
+   * on a threshold crossing (and re-arms after the metric returns to the safe
+   * side of the threshold). With it, a metric that remains on the breach side
+   * notifies again once this many seconds have elapsed since the last fire.
+   * Must be >= 0.
+   */
+  cooldownSeconds?: number;
+}
+
+/**
+ * Per-(pool, metric) firing state.
+ *
+ * `armed` means the metric was last seen on the safe side of its threshold
+ * (per `comparison`), so the next event on the breach side is a fresh
+ * crossing and must notify. After firing the state stays disarmed until the
+ * metric returns to the safe side — that is what stops a pool sitting on the
+ * breach side from recording one alert per event. `lastFiredAt` drives the
+ * optional cooldown and is rehydrated from the persisted fired-alert history
+ * on rebuild so a restart cannot re-spam an incident.
+ */
+interface AlertState {
+  armed: boolean;
+  lastFiredAt: Seconds | null;
 }
 
 export interface PoolHealth {
@@ -124,6 +148,7 @@ export class PoolIndexer {
   private rolling = new Map<string, RollingAmount[]>();
   private alertConfigs = new Map<string, AlertConfig>();
   private firedAlerts: HealthAlert[] = [];
+  private alertStates = new Map<string, AlertState>();
 
   constructor(
     private readonly clock: Clock = systemClock,
@@ -136,8 +161,24 @@ export class PoolIndexer {
       this.setAlertConfig(config as AlertConfig);
     }
     this.firedAlerts = await store.getFiredAlerts(undefined, 1000);
+    this.seedAlertStates();
     const events = await store.getEventsSince(asSeconds(this.clock() - RETENTION_SECONDS));
     for (const event of events) this.indexEvent(event, false);
+  }
+
+  /**
+   * Rehydrate the per-(pool, metric) last-fired marker from persisted alert
+   * history so a restart cannot re-notify for an incident that was already
+   * recorded before the process went down.
+   */
+  private seedAlertStates(): void {
+    for (const alert of this.firedAlerts) {
+      const key = `${alert.poolId}:${alert.metric}`;
+      const existing = this.alertStates.get(key);
+      if (!existing || existing.lastFiredAt === null || alert.firedAt > existing.lastFiredAt) {
+        this.alertStates.set(key, { armed: false, lastFiredAt: alert.firedAt });
+      }
+    }
   }
 
   indexEvent(event: PoolEvent, emitAlerts = true): IndexUpdate {
@@ -250,7 +291,9 @@ export class PoolIndexer {
     stats.tvl = this.computeTvl(stats, config?.tokenPrices);
     this.stats.set(event.poolId, stats);
     this.refreshPositionValues(event.poolId, stats.tvl);
-    const alerts = emitAlerts ? this.checkAlerts(event.poolId, stats) : [];
+    // Always evaluate alert state (so a rebuild replay re-arms/re-fires
+    // correctly), but only emit and record alerts on the live path.
+    const alerts = this.checkAlerts(event.poolId, stats, emitAlerts);
     return { inserted: true, stats: { ...stats }, price, positions: changedPositions, alerts };
   }
 
@@ -331,14 +374,38 @@ export class PoolIndexer {
         : `thresholdValue is required for metric "${config.metric}"`);
     }
     if (threshold < 0) throw new InvalidThresholdError("Threshold must be >= 0");
+    // An explicit null cooldown means "no cooldown", the same as omitting it.
+    const cooldownSeconds = config.cooldownSeconds ?? undefined;
+    if (
+      cooldownSeconds !== undefined &&
+      (!Number.isFinite(cooldownSeconds) || cooldownSeconds < 0)
+    ) {
+      throw new InvalidThresholdError("cooldownSeconds must be a finite number >= 0");
+    }
     // AlertConfig.comparison is non-null in the GraphQL schema, so a config set
     // without one (or with an explicit null) is normalized to the default here.
-    return { ...config, comparison };
+    const normalized: AlertConfig = { ...config, comparison };
+    if (cooldownSeconds === undefined) delete normalized.cooldownSeconds;
+    return normalized;
   }
 
   /** Apply an already-validated config to the in-memory map. */
   applyAlertConfig(config: AlertConfig): AlertConfig {
-    this.alertConfigs.set(`${config.poolId}:${config.metric}`, config);
+    const key = `${config.poolId}:${config.metric}`;
+    const previous = this.alertConfigs.get(key);
+    // A new direction or threshold is a different alert: drop the old firing
+    // state so it starts armed. Otherwise an alert that fired under the old
+    // settings would stay silent under the new ones until the metric first
+    // left the *new* breach zone.
+    if (
+      previous &&
+      (previous.comparison !== config.comparison ||
+        previous.thresholdBps !== config.thresholdBps ||
+        previous.thresholdValue !== config.thresholdValue)
+    ) {
+      this.alertStates.delete(key);
+    }
+    this.alertConfigs.set(key, config);
     return config;
   }
 
@@ -347,6 +414,9 @@ export class PoolIndexer {
   }
 
   removeAlertConfig(poolId: string, metric: string): boolean {
+    // Dropping the config also drops its firing state, so re-adding the
+    // config later starts from a fresh (armed) alert.
+    this.alertStates.delete(`${poolId}:${metric}`);
     return this.alertConfigs.delete(`${poolId}:${metric}`);
   }
 
@@ -419,17 +489,53 @@ export class PoolIndexer {
     return average === 0 ? 0 : Math.round(Math.abs(currentPrice - average) / average * 10_000);
   }
 
-  private checkAlerts(poolId: string, stats: PoolStats): HealthAlert[] {
+  /**
+   * Evaluate every alert config for `poolId` against the latest stats.
+   *
+   * An alert notifies on the *crossing*: the first event on the breach side
+   * of the threshold (per `comparison`) while its state is armed. Staying on
+   * the breach side keeps the state disarmed (no repeat notification);
+   * returning to the safe side — or a null, unmeasured value — re-arms it.
+   * An optional per-config `cooldownSeconds` additionally allows a re-notify
+   * while the metric remains on the breach side, once the window has elapsed
+   * since the last fire.
+   *
+   * `emitAlerts` is false while `rebuild` replays retained events: state
+   * still advances (so a dip-then-rise that happened before a restart is
+   * replayed correctly) but nothing is returned or appended to
+   * `firedAlerts`, which is already loaded from the store.
+   */
+  private checkAlerts(poolId: string, stats: PoolStats, emitAlerts: boolean): HealthAlert[] {
     const fired: HealthAlert[] = [];
+    // On the live path "now" is the clock (the existing firedAt contract).
+    // During a rebuild replay it is the event's own timestamp, so state
+    // transitions stay on the event timeline instead of jumping to wall-clock.
+    const now = emitAlerts ? this.clock() : stats.lastUpdate;
     for (const config of this.getAlertConfigs(poolId)) {
+      const key = `${config.poolId}:${config.metric}`;
       const currentValue = config.metric === "price_deviation" ? stats.priceDeviationBps
         : config.metric === "tvl" ? stats.tvl : stats.volume24h;
       const threshold = config.metric === "price_deviation" ? config.thresholdBps! : config.thresholdValue!;
-      // A null metric (e.g. TVL without token prices) never fires.
-      if (currentValue === null) continue;
-      const crossed = config.comparison === "below" ? currentValue < threshold : currentValue > threshold;
-      if (crossed) {
-        const alert = { poolId, metric: config.metric, threshold, currentValue, firedAt: this.clock() };
+      const state = this.alertStates.get(key);
+      // A null metric (e.g. TVL without token prices) never fires; treat it
+      // as out of breach so the alert re-arms for the next real reading.
+      if (currentValue === null) {
+        if (state && !state.armed) this.alertStates.set(key, { armed: true, lastFiredAt: null });
+        continue;
+      }
+      const inBreach = config.comparison === "below" ? currentValue < threshold : currentValue > threshold;
+      if (!inBreach) {
+        // Back on the safe side: re-arm for the next crossing.
+        if (state && !state.armed) this.alertStates.set(key, { armed: true, lastFiredAt: null });
+        continue;
+      }
+      const lastFiredAt = state?.lastFiredAt ?? null;
+      const cooledDown = config.cooldownSeconds !== undefined && lastFiredAt !== null &&
+        now - lastFiredAt >= config.cooldownSeconds;
+      if (!(state?.armed ?? true) && !cooledDown) continue;
+      const alert: HealthAlert = { poolId, metric: config.metric, threshold, currentValue, firedAt: now };
+      this.alertStates.set(key, { armed: false, lastFiredAt: now });
+      if (emitAlerts) {
         fired.push(alert);
         this.firedAlerts.push(alert);
       }
@@ -454,6 +560,7 @@ export class PoolIndexer {
     this.rolling.clear();
     this.alertConfigs.clear();
     this.firedAlerts = [];
+    this.alertStates.clear();
   }
 }
 

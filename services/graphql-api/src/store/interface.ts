@@ -89,6 +89,14 @@ export interface AlertConfig {
   comparison?: "above" | "below";
   thresholdBps?: number;
   thresholdValue?: number;
+  /**
+   * Optional re-notify window in seconds. When absent, the alert notifies
+   * only on a threshold crossing (and re-arms after the metric returns to
+   * the safe side of the threshold). When set, a metric that stays on the
+   * breach side notifies again once this many seconds have elapsed since
+   * the last fire.
+   */
+  cooldownSeconds?: number;
 }
 
 /** Ingestion cursor tracking progress through RPC events. */

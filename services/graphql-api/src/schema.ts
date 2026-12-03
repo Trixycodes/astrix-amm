@@ -74,6 +74,9 @@ export const typeDefs = `#graphql
   the metric's native units, not basis points). comparison defaults to
   "above"; "below" fires only when the metric is strictly below the threshold.
   TVL alerts do not fire while TVL is null because token prices are unavailable.
+  cooldownSeconds, when set, is the minimum seconds between re-notifications
+  while the metric stays on the breach side; null means the alert notifies
+  only when the threshold is crossed.
   """
   type AlertConfig {
     poolId: ID!
@@ -81,6 +84,7 @@ export const typeDefs = `#graphql
     comparison: String!
     thresholdBps: Int
     thresholdValue: Float
+    cooldownSeconds: Float
   }
 
   type Query {
@@ -100,8 +104,11 @@ export const typeDefs = `#graphql
     metric must be one of "price_deviation", "tvl", "volume24h". Pass
     thresholdBps for "price_deviation"; pass thresholdValue for "tvl" and
     "volume24h". Both fields must be >= 0. comparison defaults to "above".
+    cooldownSeconds (optional, >= 0) enables periodic re-notifications while
+    the metric stays on the breach side; omit it to notify only when the
+    threshold is crossed.
     """
-    setAlertConfig(poolId: ID!, metric: String!, comparison: String = "above", thresholdBps: Int, thresholdValue: Float): AlertConfig!
+    setAlertConfig(poolId: ID!, metric: String!, comparison: String = "above", thresholdBps: Int, thresholdValue: Float, cooldownSeconds: Float): AlertConfig!
     removeAlertConfig(poolId: ID!, metric: String!): Boolean!
   }
 
