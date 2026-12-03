@@ -84,6 +84,13 @@ describe("BAD_USER_INPUT reaches clients", () => {
     );
   });
 
+  it("setAlertConfig accepts an explicit null cooldownSeconds", async () => {
+    const errors = await clientErrors(
+      "mutation { setAlertConfig(poolId: \"pool-1\", metric: \"volume24h\", thresholdValue: 100, cooldownSeconds: null) { poolId cooldownSeconds } }",
+    );
+    assert.equal(errors.length, 0);
+  });
+
   it("setAlertConfig rejects an invalid comparison", async () => {
     assertBadUserInput(
       await clientErrors(

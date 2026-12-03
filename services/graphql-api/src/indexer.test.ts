@@ -474,6 +474,53 @@ describe("alert repeat-fire suppression", () => {
     assert.equal(idx.getPoolHealth("p1")!.alertsFired.length, 2);
   });
 
+  it("re-arms when the comparison or threshold changes while the alert has fired", () => {
+    const idx = new PoolIndexer(() => NOW, {
+      p1: { tokenA: "XLM", tokenB: "USDC", tokenPrices: { XLM: 1, USDC: 1 } },
+    });
+    idx.setAlertConfig({ poolId: "p1", metric: "volume24h", thresholdValue: 100 });
+    assert.equal(idx.indexEvent(swapEvent({ id: "r1", poolId: "p1" })).alerts.length, 1);
+    assert.equal(idx.indexEvent(swapEvent({ id: "r2", poolId: "p1" })).alerts.length, 0);
+
+    // Same metric, new direction: volume is below 1_000_000, so the new alert is
+    // already in breach and must notify instead of inheriting the old fired state.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 1_000_000,
+    });
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "r3", poolId: "p1" })).alerts.length,
+      1,
+      "a new comparison starts armed",
+    );
+
+    // New threshold, same direction: also a fresh alert.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 2_000_000,
+    });
+    assert.equal(
+      idx.indexEvent(swapEvent({ id: "r4", poolId: "p1" })).alerts.length,
+      1,
+      "a new threshold starts armed",
+    );
+
+    // Re-saving an identical config keeps the fired state.
+    idx.setAlertConfig({
+      poolId: "p1", metric: "volume24h", comparison: "below", thresholdValue: 2_000_000,
+    });
+    assert.equal(idx.indexEvent(swapEvent({ id: "r5", poolId: "p1" })).alerts.length, 0);
+  });
+
+  it("treats an explicit null cooldownSeconds as no cooldown", () => {
+    const idx = new PoolIndexer(() => NOW);
+    const stored = idx.setAlertConfig({
+      poolId: "p1",
+      metric: "volume24h",
+      thresholdValue: 100,
+      cooldownSeconds: null as unknown as number,
+    });
+    assert.equal("cooldownSeconds" in stored, false);
+  });
+
   it("re-notifies after cooldownSeconds while the metric stays over threshold", () => {
     let now = NOW;
     const idx = new PoolIndexer(() => now, {

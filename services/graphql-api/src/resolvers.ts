@@ -93,7 +93,7 @@ export const resolvers = {
         comparison?: string;
         thresholdBps?: number;
         thresholdValue?: number;
-        cooldownSeconds?: number;
+        cooldownSeconds?: number | null;
       },
       context?: GraphQLContext,
     ): AlertConfig | Promise<AlertConfig> => {
@@ -107,7 +107,8 @@ export const resolvers = {
           thresholdValue,
           // Only add the key when it was actually supplied so the stored
           // config shape stays identical for callers that omit it.
-          ...(cooldownSeconds === undefined ? {} : { cooldownSeconds }),
+          // An explicit null means "no cooldown", like omitting the argument.
+          ...(cooldownSeconds == null ? {} : { cooldownSeconds }),
         });
         // Durable first: a store failure must leave the in-memory indexer
         // untouched, otherwise memory and the store diverge permanently.

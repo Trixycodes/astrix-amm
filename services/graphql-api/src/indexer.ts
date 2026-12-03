@@ -374,20 +374,38 @@ export class PoolIndexer {
         : `thresholdValue is required for metric "${config.metric}"`);
     }
     if (threshold < 0) throw new InvalidThresholdError("Threshold must be >= 0");
+    // An explicit null cooldown means "no cooldown", the same as omitting it.
+    const cooldownSeconds = config.cooldownSeconds ?? undefined;
     if (
-      config.cooldownSeconds !== undefined &&
-      (!Number.isFinite(config.cooldownSeconds) || config.cooldownSeconds < 0)
+      cooldownSeconds !== undefined &&
+      (!Number.isFinite(cooldownSeconds) || cooldownSeconds < 0)
     ) {
       throw new InvalidThresholdError("cooldownSeconds must be a finite number >= 0");
     }
     // AlertConfig.comparison is non-null in the GraphQL schema, so a config set
     // without one (or with an explicit null) is normalized to the default here.
-    return { ...config, comparison };
+    const normalized: AlertConfig = { ...config, comparison };
+    if (cooldownSeconds === undefined) delete normalized.cooldownSeconds;
+    return normalized;
   }
 
   /** Apply an already-validated config to the in-memory map. */
   applyAlertConfig(config: AlertConfig): AlertConfig {
-    this.alertConfigs.set(`${config.poolId}:${config.metric}`, config);
+    const key = `${config.poolId}:${config.metric}`;
+    const previous = this.alertConfigs.get(key);
+    // A new direction or threshold is a different alert: drop the old firing
+    // state so it starts armed. Otherwise an alert that fired under the old
+    // settings would stay silent under the new ones until the metric first
+    // left the *new* breach zone.
+    if (
+      previous &&
+      (previous.comparison !== config.comparison ||
+        previous.thresholdBps !== config.thresholdBps ||
+        previous.thresholdValue !== config.thresholdValue)
+    ) {
+      this.alertStates.delete(key);
+    }
+    this.alertConfigs.set(key, config);
     return config;
   }
 
