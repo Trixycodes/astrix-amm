@@ -331,6 +331,17 @@
               "amount_b"
             ]
           }
+        ],
+        "donate": [
+          {
+            "version": 1,
+            "topics": 2,
+            "shape": "tuple",
+            "fields": [
+              "amount_a",
+              "amount_b"
+            ]
+          }
         ]
       }
     },

@@ -670,6 +670,7 @@ count. Events marked unversioned carry their payload without the
 | `fot_detected` | 2 | `amount_in`, `actual_received` | v1 |
 | `sync` | 1 | `reserve_a`, `reserve_b` | v1 |
 | `skim` | 2 | `amount_a`, `amount_b` | v1 |
+| `donate` | 2 | `amount_a`, `amount_b` | v1 |
 
 ### `batch_auction`
 

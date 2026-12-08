@@ -3359,6 +3359,69 @@ impl AmmPool {
         Ok((reserve_a, reserve_b))
     }
 
+    /// Donate liquidity to the pool without receiving LP shares.
+    ///
+    /// The amounts are added straight to the reserves, which deepens the pool
+    /// and raises the value backing every existing share — useful for
+    /// protocol-owned liquidity, fee rebates, or incentivising a pool without
+    /// minting a position you then have to manage. Any address can donate on
+    /// its own behalf, at least one amount must be positive, and donations are
+    /// blocked while the pool is paused so a paused pool's price cannot be
+    /// moved from outside.
+    ///
+    /// # Returns
+    /// The reserves after the donation.
+    pub fn donate(
+        env: Env,
+        donor: Address,
+        amount_a: i128,
+        amount_b: i128,
+    ) -> Result<(i128, i128), AmmError> {
+        Self::extend_ttl(&env);
+        if Self::is_drained(env.clone()) {
+            return Err(AmmError::PoolDrained);
+        }
+        if Self::is_paused(env.clone()) {
+            return Err(AmmError::Paused);
+        }
+        let _guard = ReentrancyGuard::acquire(&env)?;
+        donor.require_auth();
+        if amount_a < 0 || amount_b < 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        if amount_a == 0 && amount_b == 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+
+        let (reserve_a, reserve_b) = Self::checkpoint_oracles(&env);
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        let pool = env.current_contract_address();
+
+        if amount_a > 0 {
+            SepTokenClient::new(&env, &token_a).transfer(&donor, &pool, &amount_a);
+        }
+        if amount_b > 0 {
+            SepTokenClient::new(&env, &token_b).transfer(&donor, &pool, &amount_b);
+        }
+
+        let new_reserve_a = reserve_a + amount_a;
+        let new_reserve_b = reserve_b + amount_b;
+        env.storage()
+            .instance()
+            .set(&DataKey::ReserveA, &new_reserve_a);
+        env.storage()
+            .instance()
+            .set(&DataKey::ReserveB, &new_reserve_b);
+
+        soroban_amm_sdk::emit_versioned_event!(
+            env,
+            (Symbol::new(&env, "donate"), donor),
+            (amount_a, amount_b)
+        );
+        Ok((new_reserve_a, new_reserve_b))
+    }
+
     /// Send tokens held above the tracked reserves to `to`.
     ///
     /// Permissionless, mirroring the familiar `skim` behaviour of other AMMs:
@@ -4024,6 +4087,10 @@ mod stats_tests;
 // Astrix: direct-donation recovery via sync/skim.
 #[cfg(test)]
 mod recovery_tests;
+
+// Astrix: share-less donations.
+#[cfg(test)]
+mod donation_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]
