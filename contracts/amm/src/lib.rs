@@ -752,7 +752,7 @@ impl AmmPool {
         if Self::is_drained(env.clone()) {
             return Err(AmmError::PoolDrained);
         }
-        Self::validate_emergency_recipient(&env, &to)?;
+        Self::validate_external_recipient(&env, &to)?;
         let announced_at = env.ledger().timestamp();
         env.storage().instance().set(
             &DataKey::EmergencyAnnouncement,
@@ -839,7 +839,7 @@ impl AmmPool {
         if !Self::is_paused(env.clone()) {
             return Err(AmmError::Paused);
         }
-        Self::validate_emergency_recipient(&env, &to)?;
+        Self::validate_external_recipient(&env, &to)?;
         let ready_at = announcement
             .announced_at
             .saturating_add(Self::emergency_delay(&env));
@@ -1307,7 +1307,7 @@ impl AmmPool {
         Self::extend_ttl(&env);
         signer.require_auth();
         Self::require_signer(&env, &signer)?;
-        Self::validate_emergency_recipient(&env, &recipient)?;
+        Self::validate_external_recipient(&env, &recipient)?;
         let id = Self::create_multisig_proposal(
             &env,
             &signer,
@@ -1407,7 +1407,7 @@ impl AmmPool {
         if !Self::is_paused(env.clone()) {
             return Err(AmmError::Paused);
         }
-        Self::validate_emergency_recipient(&env, &to)?;
+        Self::validate_external_recipient(&env, &to)?;
 
         proposal.executed = true;
         Self::store_proposal(&env, proposal_id, &proposal);
@@ -1704,9 +1704,9 @@ impl AmmPool {
             .unwrap_or(DEFAULT_EMERGENCY_DELAY_SECS)
     }
 
-    /// The pool and its LP token can never be an emergency recipient: funds
+    /// The pool and its LP token can never be an external recipient: funds
     /// sent there would be unrecoverable or would corrupt share accounting.
-    fn validate_emergency_recipient(env: &Env, to: &Address) -> Result<(), AmmError> {
+    fn validate_external_recipient(env: &Env, to: &Address) -> Result<(), AmmError> {
         if *to == env.current_contract_address() || *to == Self::read_lp_token(env)? {
             return Err(AmmError::InvalidRecipient);
         }
@@ -3304,6 +3304,106 @@ impl AmmPool {
         }
     }
 
+    /// Return the pool's actual token balances, including accrued protocol
+    /// fees and any tokens sent directly to the contract.
+    ///
+    /// `reserve_a + accrued_fee_a` equals `balance_a` after every successful
+    /// operation. A larger balance means tokens were transferred to the pool
+    /// outside a swap or deposit; `sync` folds that surplus into reserves and
+    /// `skim` returns it. This is a read-only view.
+    pub fn get_balances(env: Env) -> Result<(i128, i128), AmmError> {
+        Self::extend_ttl(&env);
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        let pool = env.current_contract_address();
+        Ok((
+            SepTokenClient::new(&env, &token_a).balance(&pool),
+            SepTokenClient::new(&env, &token_b).balance(&pool),
+        ))
+    }
+
+    /// Re-synchronise reserves with the pool's actual token balances.
+    ///
+    /// Permissionless. Anyone can send tokens straight to the pool contract,
+    /// which leaves the tracked reserves lower than the real balance and the
+    /// constant-product price stale. `sync` sets each reserve to
+    /// `balance - accrued_protocol_fee` so the surplus is recognised as
+    /// liquidity: total shares do not change, so the value accrues to existing
+    /// LPs instead of being credited to the caller.
+    ///
+    /// Returns the reserves after synchronisation. Accrued protocol fees are
+    /// never folded into reserves, so they remain withdrawable.
+    pub fn sync(env: Env) -> Result<(i128, i128), AmmError> {
+        Self::extend_ttl(&env);
+        if Self::is_drained(env.clone()) {
+            return Err(AmmError::PoolDrained);
+        }
+        let _guard = ReentrancyGuard::acquire(&env)?;
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        let pool = env.current_contract_address();
+        let (accrued_a, accrued_b) = Self::get_accrued_fees(env.clone());
+        let balance_a = SepTokenClient::new(&env, &token_a).balance(&pool);
+        let balance_b = SepTokenClient::new(&env, &token_b).balance(&pool);
+        let reserve_a = balance_a.saturating_sub(accrued_a);
+        let reserve_b = balance_b.saturating_sub(accrued_b);
+
+        env.storage().instance().set(&DataKey::ReserveA, &reserve_a);
+        env.storage().instance().set(&DataKey::ReserveB, &reserve_b);
+
+        soroban_amm_sdk::emit_versioned_event!(
+            env,
+            (Symbol::new(&env, "sync"),),
+            (reserve_a, reserve_b)
+        );
+        Ok((reserve_a, reserve_b))
+    }
+
+    /// Send tokens held above the tracked reserves to `to`.
+    ///
+    /// Permissionless, mirroring the familiar `skim` behaviour of other AMMs:
+    /// tokens transferred directly to the pool (or left over from rounding)
+    /// are not part of any LP position, so whoever notices the surplus may
+    /// direct it anywhere except the pool or its LP token. Only
+    /// `balance - reserve - accrued_protocol_fee` can move, so a call can
+    /// never touch LP principal or pending protocol fees.
+    ///
+    /// Returns the amounts transferred.
+    pub fn skim(env: Env, to: Address) -> Result<(i128, i128), AmmError> {
+        Self::extend_ttl(&env);
+        if Self::is_drained(env.clone()) {
+            return Err(AmmError::PoolDrained);
+        }
+        let _guard = ReentrancyGuard::acquire(&env)?;
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        let pool = env.current_contract_address();
+        Self::validate_external_recipient(&env, &to)?;
+
+        let (accrued_a, accrued_b) = Self::get_accrued_fees(env.clone());
+        let reserve_a = Self::get_reserve_a(env.clone());
+        let reserve_b = Self::get_reserve_b(env.clone());
+        let balance_a = SepTokenClient::new(&env, &token_a).balance(&pool);
+        let balance_b = SepTokenClient::new(&env, &token_b).balance(&pool);
+
+        let excess_a = balance_a.saturating_sub(reserve_a.saturating_add(accrued_a));
+        let excess_b = balance_b.saturating_sub(reserve_b.saturating_add(accrued_b));
+
+        if excess_a > 0 {
+            SepTokenClient::new(&env, &token_a).transfer(&pool, &to, &excess_a);
+        }
+        if excess_b > 0 {
+            SepTokenClient::new(&env, &token_b).transfer(&pool, &to, &excess_b);
+        }
+
+        soroban_amm_sdk::emit_versioned_event!(
+            env,
+            (Symbol::new(&env, "skim"), to),
+            (excess_a, excess_b)
+        );
+        Ok((excess_a, excess_b))
+    }
+
     /// Return the number of LP shares currently held by a given provider.
     ///
     /// This is a read-only view function; it makes no state changes.
@@ -3920,6 +4020,10 @@ mod guard_tests;
 // Astrix: lifetime pool-activity counters.
 #[cfg(test)]
 mod stats_tests;
+
+// Astrix: direct-donation recovery via sync/skim.
+#[cfg(test)]
+mod recovery_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]

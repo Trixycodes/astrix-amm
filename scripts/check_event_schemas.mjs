@@ -78,6 +78,7 @@ export const LOCAL_NAME_ALIASES = {
   "amm.multisig_set": { new_quorum: "quorum" },
   "amm.rm_liq": { shares: "shares_burned", out_a: "amount_a", out_b: "amount_b" },
   "amm.rm_liq_1s": { shares: "shares_burned" },
+  "amm.skim": { excess_a: "amount_a", excess_b: "amount_b" },
   "batch_router.batch_op": { i: "index" },
   "cl_position_nft.pool_changed": { current_pool: "old_pool" },
   "concentrated_liquidity.burn_pos": { pay_a: "amount_a", pay_b: "amount_b" },

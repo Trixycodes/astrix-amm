@@ -309,6 +309,28 @@
               "actual_received"
             ]
           }
+        ],
+        "sync": [
+          {
+            "version": 1,
+            "topics": 1,
+            "shape": "tuple",
+            "fields": [
+              "reserve_a",
+              "reserve_b"
+            ]
+          }
+        ],
+        "skim": [
+          {
+            "version": 1,
+            "topics": 2,
+            "shape": "tuple",
+            "fields": [
+              "amount_a",
+              "amount_b"
+            ]
+          }
         ]
       }
     },

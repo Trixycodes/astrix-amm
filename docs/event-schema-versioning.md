@@ -668,6 +668,8 @@ count. Events marked unversioned carry their payload without the
 | `swap` | 2 | `token_in`, `actual_received`, `token_out`, `amount_out`, `referrer` | v1 |
 | `flash_loan` | 2 | `amount_a`, `amount_b`, `fee_a`, `fee_b` | v1 |
 | `fot_detected` | 2 | `amount_in`, `actual_received` | v1 |
+| `sync` | 1 | `reserve_a`, `reserve_b` | v1 |
+| `skim` | 2 | `amount_a`, `amount_b` | v1 |
 
 ### `batch_auction`
 
