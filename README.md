@@ -17,7 +17,6 @@ A full-stack AMM protocol built on Stellar's Soroban smart contract platform. Sh
 ## 🔍 Checks
 
 | Badge | Validated |
-|---|---|
 | --- | --- |
 | Nightly E2E | Real-network smoke test on testnet (daily + on main pushes + releases) |
 | Fuzz | Property-based fuzz suite with stateful CL properties |
