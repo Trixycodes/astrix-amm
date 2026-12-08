@@ -356,6 +356,16 @@
               "refund_b"
             ]
           }
+        ],
+        "fee_rec_set": [
+          {
+            "version": 1,
+            "topics": 1,
+            "shape": "tuple",
+            "fields": [
+              "recipient"
+            ]
+          }
         ]
       }
     },

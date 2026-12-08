@@ -672,6 +672,7 @@ count. Events marked unversioned carry their payload without the
 | `skim` | 2 | `amount_a`, `amount_b` | v1 |
 | `donate` | 2 | `amount_a`, `amount_b` | v1 |
 | `add_liq_single` | 2 | `token_in`, `amount_in`, `shares_minted`, `refund_a`, `refund_b` | v1 |
+| `fee_rec_set` | 1 | `recipient` | v1 |
 
 ### `batch_auction`
 

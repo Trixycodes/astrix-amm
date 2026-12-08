@@ -293,6 +293,17 @@ pub struct PoolInfo {
     pub lp_rebate_bps: i128,
 }
 
+/// Consolidated fee configuration, returned by `get_fee_config`.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeeConfig {
+    pub fee_bps: i128,
+    pub protocol_fee_bps: i128,
+    pub flash_loan_fee_bps: i128,
+    pub lp_rebate_bps: i128,
+    pub fee_recipient: Address,
+}
+
 /// A single TWAP sample: cumulative prices at a ledger timestamp.
 #[contracttype]
 #[derive(Debug, Clone, PartialEq)]
@@ -1233,6 +1244,68 @@ impl AmmPool {
         }
 
         Ok(false)
+    }
+
+    /// Rotate the address that receives protocol fees. Admin-only.
+    ///
+    /// `set_protocol_fee` can change the recipient, but only together with the
+    /// fee rate. A retired or compromised fee wallet should be replaceable on
+    /// its own, without touching fee policy. The recipient may not be the pool
+    /// or its LP token, where the fees would be unrecoverable. Fees already
+    /// accrued stay claimable by the new recipient.
+    pub fn set_fee_recipient(env: Env, admin: Address, recipient: Address) -> Result<(), AmmError> {
+        Self::extend_ttl(&env);
+        let stored_admin: Address = Self::read_admin(&env)?;
+        if admin != stored_admin {
+            return Err(AmmError::Unauthorized);
+        }
+        admin.require_auth();
+        Self::validate_external_recipient(&env, &recipient)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::FeeRecipient, &recipient);
+        soroban_amm_sdk::emit_versioned_event!(
+            env,
+            (Symbol::new(&env, "fee_rec_set"),),
+            (recipient,)
+        );
+        Ok(())
+    }
+
+    /// Return the current protocol-fee recipient.
+    pub fn get_fee_recipient(env: Env) -> Result<Address, AmmError> {
+        Self::extend_ttl(&env);
+        env.storage()
+            .instance()
+            .get(&DataKey::FeeRecipient)
+            .ok_or(AmmError::NotInitialized)
+    }
+
+    /// Return the whole fee configuration in one call.
+    ///
+    /// Read-only; useful for dashboards and routers that need the swap,
+    /// protocol, flash-loan and rebate rates together with the recipient.
+    pub fn get_fee_config(env: Env) -> Result<FeeConfig, AmmError> {
+        Self::extend_ttl(&env);
+        Ok(FeeConfig {
+            fee_bps: Self::read_fee_bps(&env)?,
+            protocol_fee_bps: env
+                .storage()
+                .instance()
+                .get(&DataKey::ProtocolFeeBps)
+                .unwrap_or(0),
+            flash_loan_fee_bps: Self::get_flash_loan_fee_bps(env.clone()),
+            lp_rebate_bps: env
+                .storage()
+                .instance()
+                .get(&DataKey::LpRebateBps)
+                .unwrap_or(0),
+            fee_recipient: env
+                .storage()
+                .instance()
+                .get(&DataKey::FeeRecipient)
+                .ok_or(AmmError::NotInitialized)?,
+        })
     }
 
     /// Update the protocol fee configuration. Admin-only.
@@ -4630,6 +4703,10 @@ mod single_sided_tests;
 // Astrix: TWAP observation ring buffer.
 #[cfg(test)]
 mod twap_observe_tests;
+
+// Astrix: fee-recipient rotation and fee config.
+#[cfg(test)]
+mod fee_config_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]
