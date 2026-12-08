@@ -176,10 +176,4 @@ See [examples/client](examples/client) and [examples/python](examples/python) fo
 
 This project is licensed under the [MIT License](LICENSE).
 
----
-
-## 🙏 Origin and Credits
-
-Astrix AMM is forked from [Soroban AMM](https://github.com/promisszn/soroban-amm), created by [Promise Olayinka (@promisszn)](https://github.com/promisszn) with more than 250 contributors. The fork retains the complete upstream commit history and authorship.
-
-The Astrix extensions are documented in [docs/astrix-extensions.md](docs/astrix-extensions.md).
+---.
