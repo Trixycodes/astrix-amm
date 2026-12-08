@@ -1,6 +1,5 @@
 # Astrix AMM
 
-[![CI](https://github.com/Trixycodes/astrix-amm/workflows/CI/badge.svg)](https://github.com/Trixycodes/astrix-amm/actions)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.79+-orange.svg)](https://www.rust-lang.org)
 [![Stellar](https://img.shields.io/badge/stellar-soroban-blue.svg)](https://www.stellar.org)
