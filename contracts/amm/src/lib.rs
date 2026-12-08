@@ -239,6 +239,20 @@ pub enum DataKey {
     OracleAggregator,
     /// Max allowed spot-vs-oracle deviation in basis points (e.g. 500 = 5 %).
     MaxOracleDeviationBps,
+
+    // Astrix: cumulative pool-activity statistics (see `PoolStats`).
+    /// Number of swaps executed successfully over the pool's lifetime.
+    TotalSwaps,
+    /// Cumulative gross volume that entered the pool in `token_a`.
+    VolumeA,
+    /// Cumulative gross volume that entered the pool in `token_b`.
+    VolumeB,
+    /// Cumulative swap fees charged, denominated in `token_a`.
+    FeeVolumeA,
+    /// Cumulative swap fees charged, denominated in `token_b`.
+    FeeVolumeB,
+    /// Ledger timestamp of the most recent successful swap (0 = none).
+    LastSwapAt,
 }
 
 // ── Pool info returned by `get_info` ─────────────────────────────────────────
@@ -258,6 +272,30 @@ pub struct PoolInfo {
     pub protocol_fee_bps: i128,
     /// Issue #292: fraction of protocol fee rebated back to LP reserves (bps).
     pub lp_rebate_bps: i128,
+}
+
+/// Lifetime activity counters for a pool, returned by `get_stats`.
+///
+/// The counters are monotonically increasing and survive pause / circuit
+/// breaker / emergency-withdrawal state, so a dashboard or indexer can chart
+/// pool usage without replaying every event. Volume and fees are recorded in
+/// the token that entered the pool, which keeps the numbers meaningful
+/// without a price oracle.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoolStats {
+    /// Number of successful swaps (including exact-out and FOT swaps).
+    pub total_swaps: u64,
+    /// Gross input volume in `token_a`.
+    pub volume_a: i128,
+    /// Gross input volume in `token_b`.
+    pub volume_b: i128,
+    /// Swap fees charged, denominated in `token_a`.
+    pub fees_a: i128,
+    /// Swap fees charged, denominated in `token_b`.
+    pub fees_b: i128,
+    /// Ledger timestamp of the last successful swap (0 when none yet).
+    pub last_swap_at: u64,
 }
 
 /// Issue #293: multisig configuration returned by `get_multisig_config`.
@@ -577,6 +615,13 @@ impl AmmPool {
         env.storage()
             .instance()
             .set(&DataKey::MaxOracleDeviationBps, &500_i128);
+        // Astrix: activity statistics start at zero.
+        env.storage().instance().set(&DataKey::TotalSwaps, &0_u64);
+        env.storage().instance().set(&DataKey::VolumeA, &0_i128);
+        env.storage().instance().set(&DataKey::VolumeB, &0_i128);
+        env.storage().instance().set(&DataKey::FeeVolumeA, &0_i128);
+        env.storage().instance().set(&DataKey::FeeVolumeB, &0_i128);
+        env.storage().instance().set(&DataKey::LastSwapAt, &0_u64);
         Ok(())
     }
 
@@ -2606,6 +2651,8 @@ impl AmmPool {
             }
         }
 
+        Self::record_swap(&env, &token_in, amount_in, amount_in * fee_bps / 10_000);
+
         soroban_amm_sdk::emit_versioned_event!(
             env,
             (Symbol::new(&env, "swap"), trader),
@@ -2778,6 +2825,9 @@ impl AmmPool {
                     .set(&DataKey::AccruedFeeB, &(accrued + net_protocol_fee));
             }
         }
+
+        let fee_bps: i128 = Self::read_fee_bps(&env)?;
+        Self::record_swap(&env, &token_in, amount_in, amount_in * fee_bps / 10_000);
 
         soroban_amm_sdk::emit_versioned_event!(
             env,
@@ -3221,6 +3271,39 @@ impl AmmPool {
         (fee_a, fee_b)
     }
 
+    /// Return lifetime pool activity counters.
+    ///
+    /// The counters are monotonic and cover every successful `swap`,
+    /// `swap_exact_out` and `swap_fot` call. Volume and fees are recorded in
+    /// the token that entered the pool. This is a read-only view.
+    pub fn get_stats(env: Env) -> PoolStats {
+        Self::extend_ttl(&env);
+        PoolStats {
+            total_swaps: env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalSwaps)
+                .unwrap_or(0),
+            volume_a: env.storage().instance().get(&DataKey::VolumeA).unwrap_or(0),
+            volume_b: env.storage().instance().get(&DataKey::VolumeB).unwrap_or(0),
+            fees_a: env
+                .storage()
+                .instance()
+                .get(&DataKey::FeeVolumeA)
+                .unwrap_or(0),
+            fees_b: env
+                .storage()
+                .instance()
+                .get(&DataKey::FeeVolumeB)
+                .unwrap_or(0),
+            last_swap_at: env
+                .storage()
+                .instance()
+                .get(&DataKey::LastSwapAt)
+                .unwrap_or(0),
+        }
+    }
+
     /// Return the number of LP shares currently held by a given provider.
     ///
     /// This is a read-only view function; it makes no state changes.
@@ -3450,6 +3533,13 @@ impl AmmPool {
                 (amount_in, actual_received)
             );
         }
+
+        Self::record_swap(
+            &env,
+            &token_in,
+            actual_received,
+            actual_received * fee_bps / 10_000,
+        );
 
         soroban_amm_sdk::emit_versioned_event!(
             env,
@@ -3749,6 +3839,58 @@ impl AmmPool {
             .unwrap_or_else(|| env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0))
     }
 
+    /// Fold a successful swap into the lifetime activity counters.
+    ///
+    /// Called only after the token transfers and reserve updates have
+    /// succeeded, so a reverted swap never inflates the statistics. Volume
+    /// and fees are attributed to the input token; `saturating_add` keeps a
+    /// very long-lived pool from panicking on counter overflow.
+    fn record_swap(env: &Env, token_in: &Address, amount_in: i128, fee_amount: i128) {
+        let token_a: Option<Address> = env.storage().instance().get(&DataKey::TokenA);
+        let is_token_a = match token_a {
+            Some(a) => a == *token_in,
+            None => false,
+        };
+        if is_token_a {
+            let volume: i128 = env.storage().instance().get(&DataKey::VolumeA).unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::VolumeA, &volume.saturating_add(amount_in));
+            let fees: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::FeeVolumeA)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::FeeVolumeA, &fees.saturating_add(fee_amount));
+        } else {
+            let volume: i128 = env.storage().instance().get(&DataKey::VolumeB).unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::VolumeB, &volume.saturating_add(amount_in));
+            let fees: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::FeeVolumeB)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::FeeVolumeB, &fees.saturating_add(fee_amount));
+        }
+        let swaps: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSwaps)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSwaps, &swaps.saturating_add(1));
+        env.storage()
+            .instance()
+            .set(&DataKey::LastSwapAt, &env.ledger().timestamp());
+    }
+
     /// Integer square root via Newton's method.
     fn sqrt(n: i128) -> i128 {
         if n < 0 {
@@ -3774,6 +3916,10 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod guard_tests;
+
+// Astrix: lifetime pool-activity counters.
+#[cfg(test)]
+mod stats_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]
