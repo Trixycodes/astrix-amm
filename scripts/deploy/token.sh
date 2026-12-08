@@ -40,7 +40,7 @@ deploy_tokens() {
       log "initializing Token A (immediately after deploy)"
       invoke "$TOKEN_A_CONTRACT_ID" initialize \
         --admin "$SOURCE_PUBLIC_KEY" \
-        --name "Soroban AMM Token A" \
+        --name "Astrix AMM Token A" \
         --symbol "SAMA" \
         --decimals 7 >/dev/null 2>&1 || {
           if invoke_read "$TOKEN_A_CONTRACT_ID" name >/dev/null 2>/dev/null; then
@@ -75,7 +75,7 @@ deploy_tokens() {
       log "initializing Token B (immediately after deploy)"
       invoke "$TOKEN_B_CONTRACT_ID" initialize \
         --admin "$SOURCE_PUBLIC_KEY" \
-        --name "Soroban AMM Token B" \
+        --name "Astrix AMM Token B" \
         --symbol "SAMB" \
         --decimals 7 >/dev/null 2>&1 || {
           if invoke_read "$TOKEN_B_CONTRACT_ID" name >/dev/null 2>/dev/null; then
@@ -114,7 +114,7 @@ deploy_tokens() {
       for attempt in 1 2 3 4; do
         if invoke "$REWARD_TOKEN_CONTRACT_ID" initialize \
           --admin "$SOURCE_PUBLIC_KEY" \
-          --name "Soroban AMM Reward" \
+          --name "Astrix AMM Reward" \
           --symbol "SAMR" \
           --decimals 7 >/dev/null 2>&1; then
           reward_initialized=1

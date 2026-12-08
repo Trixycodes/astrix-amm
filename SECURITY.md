@@ -36,7 +36,7 @@ Only the latest released version of each contract receives security fixes. Older
 
 Please report vulnerabilities privately using one of the following methods:
 
-- **GitHub Private Advisory** (preferred): [Submit a draft security advisory](https://github.com/promisszn/soroban-amm/security/advisories/new) via the GitHub Security tab.
+- **GitHub Private Advisory** (preferred): [Submit a draft security advisory](https://github.com/Trixycodes/astrix-amm/security/advisories/new) via the GitHub Security tab.
 - **Email**: Send a detailed report to the maintainers. Include `[SECURITY]` in the subject line.
 
 ### What to Include

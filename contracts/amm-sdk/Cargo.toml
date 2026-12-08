@@ -2,9 +2,9 @@
 name = "soroban_amm_sdk"
 version = "0.1.0"
 edition = "2021"
-description = "Type-safe Rust SDK for the Soroban AMM contracts"
+description = "Type-safe Rust SDK for the Astrix AMM contracts"
 license = "MIT"
-repository = "https://github.com/promisszn/soroban-amm"
+repository = "https://github.com/Trixycodes/astrix-amm"
 keywords = ["soroban", "stellar", "amm", "defi", "sdk"]
 categories = ["cryptography::cryptocurrencies"]
 readme = "README.md"

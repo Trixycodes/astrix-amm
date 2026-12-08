@@ -1,6 +1,6 @@
 # Derivatives and Perpetual Futures Integration Guide
 
-A guide for building perpetual futures and other derivatives on top of the Soroban AMM.
+A guide for building perpetual futures and other derivatives on top of the Astrix AMM.
 
 ---
 

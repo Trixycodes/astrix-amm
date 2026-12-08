@@ -1,4 +1,4 @@
-"""Shared, importable helpers for the Soroban AMM Python examples."""
+"""Shared, importable helpers for the Astrix AMM Python examples."""
 from __future__ import annotations
 
 import json

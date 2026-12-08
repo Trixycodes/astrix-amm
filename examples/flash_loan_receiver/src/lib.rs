@@ -2,7 +2,7 @@
 
 //! # Flash Loan Receiver Reference Implementation
 //!
-//! This crate demonstrates safe and profitable usage of the Soroban AMM's flash
+//! This crate demonstrates safe and profitable usage of the Astrix AMM's flash
 //! loan mechanism. It is the canonical reference for any integrator building a
 //! flash loan receiver.
 //!

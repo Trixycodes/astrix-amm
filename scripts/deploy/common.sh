@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# common.sh — shared helpers for Soroban AMM deployment
+# common.sh — shared helpers for Astrix AMM deployment
 # Sourceable: `source scripts/deploy/common.sh`
 # All functions are importable; no side effects on source.
 
@@ -108,7 +108,7 @@ persist_var() {
 
   # Ensure env file exists with header
   if [[ ! -f "$env_file" ]]; then
-    printf '# Soroban AMM deployment env — auto-generated, do not edit manually\n' > "$env_file"
+    printf '# Astrix AMM deployment env — auto-generated, do not edit manually\n' > "$env_file"
     printf '# Re-running deploy.sh is idempotent; use --force to overwrite.\n' >> "$env_file"
   fi
 

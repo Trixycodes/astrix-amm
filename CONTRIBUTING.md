@@ -1,6 +1,6 @@
-# Contributing to Soroban AMM
+# Contributing to Astrix AMM
 
-Thanks for your interest in contributing! Soroban AMM is an open-source AMM
+Thanks for your interest in contributing! Astrix AMM is an open-source AMM
 protocol built on Stellar's [Soroban](https://developers.stellar.org/docs/build/smart-contracts/overview)
 smart contract platform. This guide explains how to get set up, the standards we
 hold contributions to, and how to get a change merged.
@@ -44,8 +44,8 @@ matter more than speed — please read this guide before opening a pull request.
 ## Good First Issues
 
 New to the project? Look for issues labeled
-[`good first issue`](https://github.com/promisszn/soroban-amm/labels/good%20first%20issue)
-and [`help wanted`](https://github.com/promisszn/soroban-amm/labels/help%20wanted).
+[`good first issue`](https://github.com/Trixycodes/astrix-amm/labels/good%20first%20issue)
+and [`help wanted`](https://github.com/Trixycodes/astrix-amm/labels/help%20wanted).
 These are scoped so you can make a meaningful contribution without needing deep
 knowledge of the entire codebase. If nothing fits, open an issue describing what
 you'd like to work on and we'll help you find a starting point.

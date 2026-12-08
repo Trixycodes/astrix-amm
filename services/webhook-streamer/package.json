@@ -1,5 +1,5 @@
 {
-  "name": "@soroban-amm/webhook-streamer",
+  "name": "@astrix/webhook-streamer",
   "version": "0.1.0",
   "private": true,
   "type": "module",

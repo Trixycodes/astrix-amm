@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   mutation-check:
-    if: github.repository == 'promisszn/soroban-amm'
+    if: github.repository == 'Trixycodes/astrix-amm'
     name: mutation-check (${{ matrix.name }})
     runs-on: ubuntu-latest
     # Generous ceiling per job: the largest shard is ~40 mutations at roughly
@@ -80,7 +80,7 @@ jobs:
     needs: mutation-check
     if: >-
       always()
-      && github.repository == 'promisszn/soroban-amm'
+      && github.repository == 'Trixycodes/astrix-amm'
       && needs.mutation-check.result != 'cancelled'
       && needs.mutation-check.result != 'skipped'
     runs-on: ubuntu-latest

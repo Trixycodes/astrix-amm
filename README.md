@@ -1,8 +1,14 @@
-# Soroban AMM
+# Astrix AMM
 
-[![CI](https://github.com/promisszn/soroban-amm/workflows/CI/badge.svg)](https://github.com/promisszn/soroban-amm/actions)
+[![CI](https://github.com/Trixycodes/astrix-amm/workflows/CI/badge.svg)](https://github.com/Trixycodes/astrix-amm/actions)
 
 A full-stack AMM protocol built on Stellar's Soroban smart contract platform. It ships a battle-tested V2 constant-product pool today and is actively building a V3-style concentrated liquidity engine — the only open-source implementation of its kind on Stellar.
+
+> **Astrix AMM** is a personal fork of [Soroban AMM](https://github.com/promisszn/soroban-amm)
+> by Promise Olayinka and contributors. The fork keeps the original Git history and
+> credits, and adds pool statistics, donation/skim recovery, single-sided deposits,
+> TWAP observations, referral rewards, and matching SDK/service support. See
+> [AUTHORS.md](AUTHORS.md) for attribution.
 
 ---
 
@@ -215,7 +221,7 @@ Located in [`contracts/concentrated_liquidity/src/lib.rs`](contracts/concentrate
 
 A V3-style tick-based AMM where liquidity providers specify a price range `[lower_tick, upper_tick]` for their capital. Only liquidity within the active price range earns fees, enabling significantly higher capital efficiency than full-range V2 pools.
 
-- **Status: In active development.** The position model, fee accounting, and in-place position modification flows are implemented. The tick registry, tick bitmap, math library, and swap engine are tracked in issues [#177](https://github.com/promisszn/soroban-amm/issues/177)–[#180](https://github.com/promisszn/soroban-amm/issues/180).
+- **Status: In active development.** The position model, fee accounting, and in-place position modification flows are implemented. The tick registry, tick bitmap, math library, and swap engine are tracked in issues [#177](https://github.com/Trixycodes/astrix-amm/issues/177)–[#180](https://github.com/Trixycodes/astrix-amm/issues/180).
 - **Key differences from V2**: Range-bound capital concentration, non-fungible position records `(owner, lower_tick, upper_tick)`, and tick accumulators for geometric TWAP.
 - **Source**: See [`contracts/concentrated_liquidity/src/lib.rs`](contracts/concentrated_liquidity/src/lib.rs).
 
@@ -341,7 +347,7 @@ Token amounts for a position `[lower_tick, upper_tick]` with liquidity `L` are d
 1. **Clone the repository:**
 
    ```sh
-   git clone https://github.com/promisszn/soroban-amm.git
+   git clone https://github.com/Trixycodes/astrix-amm.git
    cd soroban-amm
    ```
 
@@ -729,8 +735,8 @@ Notes:
 
 | Language | Package | Covers |
 |---|---|---|
-| TypeScript | [`packages/sdk`](packages/sdk) (`@soroban-amm/sdk`) | AMM pool, factory, governance, concentrated liquidity, staking, incentive campaigns, router |
-| TypeScript (middleware client) | [`packages/ts-advanced-client`](packages/ts-advanced-client) (`@soroban-amm/ts-advanced-client`) | Chainable signing, validation, price-feed, retry and plugin middleware around a Soroban simulate → sign → send → poll submitter |
+| TypeScript | [`packages/sdk`](packages/sdk) (`@astrix/sdk`) | AMM pool, factory, governance, concentrated liquidity, staking, incentive campaigns, router |
+| TypeScript (middleware client) | [`packages/ts-advanced-client`](packages/ts-advanced-client) (`@astrix/ts-advanced-client`) | Chainable signing, validation, price-feed, retry and plugin middleware around a Soroban simulate → sign → send → poll submitter |
 | Go | [`packages/go-sdk`](packages/go-sdk) | AMM pool (`contracts/amm`), with its own envelope, ScVal and RPC code and no third-party dependencies |
 | Rust | [`contracts/amm-sdk`](contracts/amm-sdk) (`soroban_amm_sdk`) | typed client, shared types and event decoders for the AMM contracts |
 
@@ -790,7 +796,7 @@ are planned.
 
 ## Contributing
 
-Contributions are welcome. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for the full contributor guide — setup, project layout, testing, and the pull-request process. New contributors should start with issues labeled [`good first issue`](https://github.com/promisszn/soroban-amm/labels/good%20first%20issue) and [`help wanted`](https://github.com/promisszn/soroban-amm/labels/help%20wanted). The guidelines below summarize the key points.
+Contributions are welcome. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for the full contributor guide — setup, project layout, testing, and the pull-request process. New contributors should start with issues labeled [`good first issue`](https://github.com/Trixycodes/astrix-amm/labels/good%20first%20issue) and [`help wanted`](https://github.com/Trixycodes/astrix-amm/labels/help%20wanted). The guidelines below summarize the key points.
 
 ### Reporting Issues
 
@@ -871,9 +877,22 @@ This project follows [Semantic Versioning](https://semver.org/). Breaking change
 
 ---
 
+## Origin and Credits
+
+Astrix AMM is forked from [Soroban AMM](https://github.com/promisszn/soroban-amm),
+created by [Promise Olayinka (@promisszn)](https://github.com/promisszn) with more
+than 250 contributors. The fork retains the complete upstream commit history and
+authorship, and keeps the original MIT license and historical changelog intact — see
+[AUTHORS.md](AUTHORS.md).
+
+The Astrix extensions are documented in [docs/astrix-extensions.md](docs/astrix-extensions.md).
+
+---
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for a history of notable changes to this project.
+Fork-specific changes are listed in the Astrix section at the top of the changelog.
 
 ---
 

@@ -1,4 +1,4 @@
-//! Off-chain Soroban AMM simulation engine.
+//! Off-chain Astrix AMM simulation engine.
 //!
 //! The simulator mirrors the on-chain constant-product math used by
 //! `contracts/amm` so strategy testing, historical replay, and Monte Carlo

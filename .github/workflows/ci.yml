@@ -318,7 +318,7 @@ jobs:
               if: matrix.dir == 'packages/sdk'
               run: npm run check:abi
             # Runs after Build because type-aware rules need resolvable
-            # imports (examples/client resolves @soroban-amm/sdk from the SDK
+            # imports (examples/client resolves @astrix/sdk from the SDK
             # its prebuild step compiles). Any lint error fails the job, the
             # same as clippy's -D warnings on the Rust side.
             - name: Lint

@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-#[command(name = "amm-sim", about = "Off-chain Soroban AMM simulator")]
+#[command(name = "amm-sim", about = "Off-chain Astrix AMM simulator")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,

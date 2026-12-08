@@ -1,4 +1,4 @@
-import { AmmPool, FactoryClient, TokenClient } from "@soroban-amm/sdk";
+import { AmmPool, FactoryClient, TokenClient } from "@astrix/sdk";
 import { parseAmountIn, parseDeadlineSeconds, parseSlippageBps } from "./config.js";
 import { makeKeypairSigner } from "./signer.js";
 

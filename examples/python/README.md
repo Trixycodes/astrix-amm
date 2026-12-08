@@ -1,6 +1,6 @@
-# Soroban AMM Python Client Examples
+# Astrix AMM Python Client Examples
 
-This folder contains Python scripts showing how to interact with the Soroban AMM contracts using the Stellar Python SDK (`stellar-sdk`).
+This folder contains Python scripts showing how to interact with the Astrix AMM contracts using the Stellar Python SDK (`stellar-sdk`).
 
 It contains examples for the following contracts:
 - **AMM Pool Contract** (`client.py`)

@@ -1,5 +1,5 @@
 /**
- * AmmPool — typed wrapper for the Soroban AMM contract — Issue #104
+ * AmmPool — typed wrapper for the Astrix AMM contract — Issue #104
  *
  * Provides human-readable error decoding, a `simulate` helper that composes
  * `simulate_swap` + `get_amount_out`, and typed wrappers for every public

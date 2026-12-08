@@ -282,7 +282,7 @@ mod tests {
 
     const ALLOW_OK: &str = r#"{ "$comment": "x", "allow": [
         { "name": "a.big", "reason": "grows with the number of hops until the cap lands",
-          "issue": "https://github.com/promisszn/soroban-amm/issues/1", "max_limit_pct": 80 } ] }"#;
+          "issue": "https://github.com/Trixycodes/astrix-amm/issues/1", "max_limit_pct": 80 } ] }"#;
 
     #[test]
     fn parses_the_committed_baseline_format() {

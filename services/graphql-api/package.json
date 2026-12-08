@@ -1,5 +1,5 @@
 {
-  "name": "@soroban-amm/graphql-api",
+  "name": "@astrix/graphql-api",
   "version": "0.1.0",
   "private": true,
   "type": "module",

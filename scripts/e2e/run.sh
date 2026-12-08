@@ -33,7 +33,7 @@ SKIP_RAW=""
 
 print_help() {
   cat <<HELP
-Soroban AMM e2e test suite
+Astrix AMM e2e test suite
 
 Usage:
   bash scripts/e2e/run.sh [options]

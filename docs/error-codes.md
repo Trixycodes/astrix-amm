@@ -2,7 +2,7 @@
 
 
 This document provides a complete reference for every error code emitted by the
-Soroban AMM contracts across all contract crates in `contracts/`. For each code you will find:
+Astrix AMM contracts across all contract crates in `contracts/`. For each code you will find:
 
 - **Numeric code** – the on-chain discriminant embedded in the XDR `InvokeHostFunctionResult` when the contract returns that error.
 - **Symbol** – the symbolic name in Rust source and decoded XDR.

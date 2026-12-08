@@ -97,7 +97,7 @@ const logicalVectors = [
   ["i128_max", i128("170141183460469231731687303715884105727")],
   ["bytes_empty", value("bytes", "")],
   ["bytes_binary", value("bytes", "AP8Q")],
-  ["string", value("string", "soroban amm")],
+  ["string", value("string", "astrix amm")],
   ["symbol_long", symbol("abcdefghijklmnopqrstuvwxyz012345")],
   ["account_address", value("address", ACCOUNT)],
   ["contract_address", value("address", CONTRACT)],

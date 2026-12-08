@@ -1,6 +1,6 @@
 # AMM Integration Guide for Lending Protocols
 
-A complete guide for integrating the Soroban AMM as a price oracle and LP token collateral source in a lending protocol.
+A complete guide for integrating the Astrix AMM as a price oracle and LP token collateral source in a lending protocol.
 
 ---
 

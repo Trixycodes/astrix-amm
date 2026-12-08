@@ -2,9 +2,9 @@
 name = "soroban_amm_simulator"
 version = "0.1.0"
 edition = "2021"
-description = "Off-chain simulation engine and CLI for Soroban AMM strategies"
+description = "Off-chain simulation engine and CLI for Astrix AMM strategies"
 license = "MIT"
-repository = "https://github.com/promisszn/soroban-amm"
+repository = "https://github.com/Trixycodes/astrix-amm"
 keywords = ["soroban", "stellar", "amm", "simulation", "backtesting"]
 categories = ["finance"]
 readme = "README.md"

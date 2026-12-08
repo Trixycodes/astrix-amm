@@ -59,10 +59,10 @@ Notes:
 
 The payload below is the copy-pasteable source of truth for the required checks.
 It is generated from the same list as the checker and must be regenerated when `ci.yml`
-changes. Replace `promisszn/soroban-amm` with the repository slug if you forked.
+changes. Replace `Trixycodes/astrix-amm` with the repository slug if you forked.
 
 ```bash
-gh api -X PUT repos/promisszn/soroban-amm/branches/main/protection \
+gh api -X PUT repos/Trixycodes/astrix-amm/branches/main/protection \
   -H "Accept: application/vnd.github+json" \
   --input - <<'JSON'
 {

@@ -7,7 +7,7 @@ lifecycle against a narrow RPC interface.
 ## Install
 
 ```sh
-npm install @soroban-amm/ts-advanced-client @stellar/stellar-sdk
+npm install @astrix/ts-advanced-client @stellar/stellar-sdk
 ```
 
 ## Quickstart
@@ -22,7 +22,7 @@ import {
   deadlineRule,
   slippageRule,
   type ValidationMetadata,
-} from '@soroban-amm/ts-advanced-client'
+} from '@astrix/ts-advanced-client'
 
 type Transaction = { kind: string; amount: bigint; signed?: boolean }
 type Result = { hash: string }
@@ -52,7 +52,7 @@ middleware ("if invalid, return"). Throwing is the explicit rejection path
 and propagates the error to the caller.
 
 ```ts
-import { MiddlewareAborted } from '@soroban-amm/ts-advanced-client'
+import { MiddlewareAborted } from '@astrix/ts-advanced-client'
 
 try {
   await client.sendTransaction(tx)
@@ -114,7 +114,7 @@ import {
 import {
   SorobanRpcAdapter,
   SorobanSubmitter,
-} from '@soroban-amm/ts-advanced-client'
+} from '@astrix/ts-advanced-client'
 
 const server = new rpc.Server('https://soroban-testnet.stellar.org')
 const keypair = Keypair.fromSecret(process.env.STELLAR_SECRET_KEY!)

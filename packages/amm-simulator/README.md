@@ -1,6 +1,6 @@
-# Soroban AMM Simulator
+# Astrix AMM Simulator
 
-Off-chain simulation engine for the Soroban AMM pool.
+Off-chain simulation engine for the Astrix AMM pool.
 
 ## What it does
 

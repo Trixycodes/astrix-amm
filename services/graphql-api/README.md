@@ -1,4 +1,4 @@
-# Soroban AMM GraphQL Analytics API
+# Astrix AMM GraphQL Analytics API
 
 Indexes pool events and exposes analytics queries with sub-100ms in-memory reads.
 

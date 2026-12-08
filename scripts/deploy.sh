@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Soroban AMM — full-protocol deployment orchestrator
+# Astrix AMM — full-protocol deployment orchestrator
 #
 # Deploys and initializes every contract in dependency order, persisting each
 # address and step to $DEPLOY_ENV as it completes so the run is idempotent
@@ -70,7 +70,7 @@ POSITIONAL_NETWORK=""
 
 print_help() {
   cat <<'HELP'
-Soroban AMM deploy — full protocol deployment to Stellar (testnet/mainnet)
+Astrix AMM deploy — full protocol deployment to Stellar (testnet/mainnet)
 
 Usage:
   scripts/deploy.sh [network] [options]

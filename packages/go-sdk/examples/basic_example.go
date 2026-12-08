@@ -16,7 +16,7 @@ import (
 	"os"
 	"time"
 
-	gosdk "github.com/promisszn/soroban-amm/packages/go-sdk"
+	gosdk "github.com/Trixycodes/astrix-amm/packages/go-sdk"
 )
 
 func main() {

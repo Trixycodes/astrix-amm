@@ -1,4 +1,4 @@
-# Go SDK for the Soroban AMM
+# Go SDK for the Astrix AMM
 
 A Go client for the AMM pool contract (`contracts/amm`). It mirrors the user-facing
 read and write surface of `AmmPool` in the TypeScript SDK (`packages/sdk`): read
@@ -15,7 +15,7 @@ applications.
 ## Installation
 
 ```sh
-go get github.com/promisszn/soroban-amm/packages/go-sdk
+go get github.com/Trixycodes/astrix-amm/packages/go-sdk
 ```
 
 Requires Go 1.21 or newer.
@@ -38,7 +38,7 @@ import (
 	"os"
 	"time"
 
-	gosdk "github.com/promisszn/soroban-amm/packages/go-sdk"
+	gosdk "github.com/Trixycodes/astrix-amm/packages/go-sdk"
 )
 
 func main() {

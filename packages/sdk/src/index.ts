@@ -1,10 +1,10 @@
 /**
- * @soroban-amm/sdk
+ * @astrix/sdk
  *
- * Typed TypeScript SDK for the Soroban AMM protocol contracts.
+ * Typed TypeScript SDK for the Astrix AMM protocol contracts.
  *
  * ```ts
- * import { AmmPool, TokenClient, FactoryClient, GovernanceClient, ConcentratedLiquidityClient } from "@soroban-amm/sdk";
+ * import { AmmPool, TokenClient, FactoryClient, GovernanceClient, ConcentratedLiquidityClient } from "@astrix/sdk";
  *
  * const pool = new AmmPool({ rpcUrl, networkPassphrase, contractId });
  * const info = await pool.getInfo();

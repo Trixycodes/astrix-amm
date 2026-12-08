@@ -1,10 +1,10 @@
 # Roadmap
 
-This roadmap describes where Soroban AMM is today and where it's headed. It is a
+This roadmap describes where Astrix AMM is today and where it's headed. It is a
 living document — priorities may shift as the protocol and the Stellar ecosystem
 evolve. For how to get involved, see [CONTRIBUTING.md](CONTRIBUTING.md); issues
-labeled [`good first issue`](https://github.com/promisszn/soroban-amm/labels/good%20first%20issue)
-and [`help wanted`](https://github.com/promisszn/soroban-amm/labels/help%20wanted)
+labeled [`good first issue`](https://github.com/Trixycodes/astrix-amm/labels/good%20first%20issue)
+and [`help wanted`](https://github.com/Trixycodes/astrix-amm/labels/help%20wanted)
 are the best entry points.
 
 Status legend: ✅ shipped · 🚧 in active development · 🗓️ planned

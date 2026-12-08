@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     # so main() is safely callable as a plain function (e.g. from tests running
     # under pytest) without this no-op parser choking on the caller's own CLI
     # flags and exiting the whole process with SystemExit(2).
-    argparse.ArgumentParser(description="Soroban AMM integration example").parse_args(argv if argv is not None else [])
+    argparse.ArgumentParser(description="Astrix AMM integration example").parse_args(argv if argv is not None else [])
     rpc_url = os.getenv("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org")
     network_passphrase = os.getenv(
         "STELLAR_NETWORK_PASSPHRASE",

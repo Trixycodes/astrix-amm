@@ -1,4 +1,4 @@
-# Soroban AMM health dashboard
+# Astrix AMM health dashboard
 
 The dashboard is a dependency-free browser client for `services/graphql-api`. It reads `poolStats`, `poolHealth`, `alertConfigs`, `priceHistory`, and recent pool events through GraphQL, then polls for updates without requiring a rebuild.
 

@@ -30,7 +30,7 @@ describe("GovernanceForum", () => {
   it("renders without crashing and lists the proposals", () => {
     render(<GovernanceForum {...baseProps} />);
     // The governance label appears on the root and the banner.
-    expect(screen.getAllByLabelText(/Soroban AMM Governance/).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/Astrix AMM Governance/).length).toBeGreaterThan(0);
     expect(screen.getByLabelText("Proposal GIP-001: Raise the fee ceiling")).toBeInTheDocument();
     expect(screen.getByText("Raise the fee ceiling")).toBeInTheDocument();
   });

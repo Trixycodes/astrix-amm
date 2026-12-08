@@ -1,6 +1,6 @@
-//! # Soroban AMM SDK
+//! # Astrix AMM SDK
 //!
-//! Type-safe Rust SDK for interacting with the Soroban AMM contracts.
+//! Type-safe Rust SDK for interacting with the Astrix AMM contracts.
 //!
 //! The SDK provides three layers:
 //!

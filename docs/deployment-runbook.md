@@ -1,7 +1,7 @@
-# Deployment Runbook — Soroban AMM Protocol
+# Deployment Runbook — Astrix AMM Protocol
 
 > Operational document for deploying, verifying, upgrading, and recovering the
-> full Soroban AMM protocol. An operator who has never seen the repo can follow
+> full Astrix AMM protocol. An operator who has never seen the repo can follow
 > this end to end. For contract-level invariants and math, see `README.md` and
 > `docs/pool-management-guide.md`.
 
@@ -211,7 +211,7 @@ Every parameter lists: **what it is**, **recommended value**, **rationale**, and
 | Param | Type | Recommended | Rationale | If wrong |
 |-------|------|-------------|-----------|----------|
 | `admin` | Address | AMM pool address (when used as LP token) or deployer for asset tokens | Only `admin` can `mint`/`burn`. For LP tokens, the pool must be admin so `add_liquidity` can mint shares. | If asset token admin = pool, anyone adding liquidity could inflate supply. If LP token admin ≠ pool, `add_liquidity` reverts. |
-| `name` | String | `"AMM LP Token #N"` (auto) / `"Soroban AMM Token A"` | Human-readable; no on-chain effect. | None, but confusing UX. |
+| `name` | String | `"AMM LP Token #N"` (auto) / `"Astrix AMM Token A"` | Human-readable; no on-chain effect. | None, but confusing UX. |
 | `symbol` | String | `"ALP0"` / `"SAMA"` | DEX display; max ~12 chars recommended. | None. |
 | `decimals` | u32 | `7` (Stellar default) | Matches SEP-41 and most Stellar assets. | Swaps/amounts mis-scaled by 10^(decError). |
 

@@ -1,5 +1,5 @@
 {
-  "name": "soroban-amm-lint",
+  "name": "astrix-lint",
   "private": true,
   "description": "Shared JavaScript/TypeScript lint tooling for every JS workspace in this repository. Not a workspace root: each package still installs and builds on its own.",
   "type": "module",

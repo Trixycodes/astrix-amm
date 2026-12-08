@@ -10,7 +10,7 @@ import {
   nativeToScVal,
   xdr,
 } from "@stellar/stellar-sdk";
-import { AmmPool } from "@soroban-amm/sdk";
+import { AmmPool } from "@astrix/sdk";
 import { makeKeypairSigner } from "./signer.js";
 
 const networkPassphrase = "Test SDF Network ; September 2015";

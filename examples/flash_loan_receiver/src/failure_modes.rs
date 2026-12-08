@@ -100,7 +100,7 @@ pub fn reentrancy_attempt_on_flash_loan(
 ) -> bool {
     // WRONG: Attempting to call the pool during the callback
     //
-    // Soroban AMM's reentrancy guard will reject this with error 14 (Reentrant).
+    // Astrix AMM's reentrancy guard will reject this with error 14 (Reentrant).
     // This line would cause a revert if uncommented:
     //
     // let client = soroban_amm_sdk::client::AmmPoolClient::new(&env, pool);

@@ -129,10 +129,10 @@
     },
     {
       "name": "string",
-      "xdr": "AAAADgAAAAtzb3JvYmFuIGFtbQA=",
+      "xdr": "AAAADgAAAAphc3RyaXggYW1tAAA=",
       "logical": {
         "type": "string",
-        "value": "soroban amm"
+        "value": "astrix amm"
       },
       "unsupported": false
     },

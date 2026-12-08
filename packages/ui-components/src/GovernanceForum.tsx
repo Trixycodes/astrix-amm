@@ -1,5 +1,5 @@
 /**
- * GovernanceForum — decentralized governance forum & voting UI for Soroban AMM.
+ * GovernanceForum — decentralized governance forum & voting UI for Astrix AMM.
  *
  * Features:
  *   - Proposal creation wizard (4 steps)
@@ -854,11 +854,11 @@ export function GovernanceForum({
     : null;
 
   return (
-    <div style={S.root} className={className} aria-label={ariaLabel ?? "Soroban AMM Governance"}>
+    <div style={S.root} className={className} aria-label={ariaLabel ?? "Astrix AMM Governance"}>
       {/* Header */}
       <header style={S.header} role="banner">
         <div style={{ display: "flex", alignItems: "center", gap: ".6rem", fontWeight: 700, fontSize: "1.1rem", background: `linear-gradient(135deg,${T.accent},${T.accent2})`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}
-             aria-label="Soroban AMM Governance">
+             aria-label="Astrix AMM Governance">
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
             <circle cx="14" cy="14" r="13" stroke="url(#hg1)" strokeWidth="2"/>
             <path d="M8 14 L14 8 L20 14 L14 20 Z" fill="url(#hg2)" opacity=".9"/>
@@ -867,7 +867,7 @@ export function GovernanceForum({
               <linearGradient id="hg2" x1="8" y1="8" x2="20" y2="20"><stop stopColor={T.accent}/><stop offset="1" stopColor={T.accent2}/></linearGradient>
             </defs>
           </svg>
-          Soroban AMM · Governance
+          Astrix AMM · Governance
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: ".75rem" }}>
           <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 20, padding: ".3rem .8rem", fontSize: ".8rem", color: T.muted, display: "flex", alignItems: "center", gap: ".4rem" }}

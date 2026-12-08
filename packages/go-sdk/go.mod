@@ -1,3 +1,3 @@
-module github.com/promisszn/soroban-amm/packages/go-sdk
+module github.com/Trixycodes/astrix-amm/packages/go-sdk
 
 go 1.21

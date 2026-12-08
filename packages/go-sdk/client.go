@@ -1,4 +1,4 @@
-// Package gosdk is the Go client for the Soroban AMM pool contract
+// Package gosdk is the Go client for the Astrix AMM pool contract
 // (contracts/amm). It mirrors the pool surface of the TypeScript SDK's AmmPool
 // in packages/sdk: read methods run through simulation and need no signer,
 // while write methods build, simulate, sign, submit and poll a transaction.

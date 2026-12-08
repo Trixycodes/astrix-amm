@@ -61,7 +61,7 @@ def test_bool_scval_round_trip() -> None:
 
 
 def test_string_scval_round_trip() -> None:
-    assert decode_scval(encode_string("Soroban AMM")) == "Soroban AMM"
+    assert decode_scval(encode_string("Astrix AMM")) == "Astrix AMM"
 
 
 def test_normalize_bytes() -> None:

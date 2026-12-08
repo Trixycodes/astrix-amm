@@ -1,5 +1,5 @@
 {
-  "name": "@soroban-amm/ts-advanced-client",
+  "name": "@astrix/ts-advanced-client",
   "version": "0.1.0",
   "description": "Chainable middleware client for Soroban transactions",
   "main": "lib/index.js",

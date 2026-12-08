@@ -3,7 +3,7 @@ import type { Transaction, TransactionSubmitter } from './core.js'
 // -------------------------------------------------------------------------------------------------------
 // RPC interface
 //
-// Narrow on purpose: the `@soroban-amm/sdk` write path (and `@stellar/stellar-sdk`'s `rpc.Server`
+// Narrow on purpose: the `@astrix/sdk` write path (and `@stellar/stellar-sdk`'s `rpc.Server`
 // behind a thin adapter) implements it, and tests implement it with a fake. This package does not
 // duplicate the SDK's transaction building.
 // -------------------------------------------------------------------------------------------------------

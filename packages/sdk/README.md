@@ -1,13 +1,13 @@
-# @soroban-amm/sdk
+# @astrix/sdk
 
-Typed TypeScript clients for the Soroban AMM protocol. The package covers the
+Typed TypeScript clients for the Astrix AMM protocol. The package covers the
 core pools and factory plus routing, governance, staking, incentives, vesting,
 oracle consumers, aggregation and batch auctions.
 
 ## Installation
 
 ```bash
-npm install @soroban-amm/sdk @stellar/stellar-sdk
+npm install @astrix/sdk @stellar/stellar-sdk
 ```
 
 ## Usage
@@ -24,7 +24,7 @@ restore archived entries when required, sign, submit, and wait for a terminal
 ledger result. Slippage limits and deadlines are always explicit.
 
 ```ts
-import { AmmPool, keypairSigner } from "@soroban-amm/sdk";
+import { AmmPool, keypairSigner } from "@astrix/sdk";
 
 const signer = keypairSigner(process.env.STELLAR_SECRET!);
 const trader = await signer.publicKey();
@@ -50,7 +50,7 @@ or command-line environments.
 ### AmmPool
 
 ```ts 
-import { AmmPool } from "@soroban-amm/sdk";
+import { AmmPool } from "@astrix/sdk";
 
 const pool = new AmmPool({
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -76,7 +76,7 @@ const shares = await pool.sharesOf("G...");
 ### StakingClient
 
 ```ts
-import { StakingClient } from "@soroban-amm/sdk";
+import { StakingClient } from "@astrix/sdk";
 
 const staking = new StakingClient({
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -95,7 +95,7 @@ const args = staking.stakeLockedParams("G...", 500n, 1200n);
 ### IncentiveCampaignsClient
 
 ```ts 
-import { IncentiveCampaignsClient } from "@soroban-amm/sdk";
+import { IncentiveCampaignsClient } from "@astrix/sdk";
 
 const incentives = new IncentiveCampaignsClient({
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -111,7 +111,7 @@ const claimArgs = incentives.claimRewardsParams("G...", campaign.id);
 ### RouterClient
 
 ```ts
-import { RouterClient } from "@soroban-amm/sdk";
+import { RouterClient } from "@astrix/sdk";
 
 const router = new RouterClient({
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -140,7 +140,7 @@ rest are **client-side compositions** that page or fan out over real
 entrypoints, cost more than one RPC call, and say so in their JSDoc.
 
 ```ts
-import { GovernanceClient } from "@soroban-amm/sdk";
+import { GovernanceClient } from "@astrix/sdk";
 
 const gov = new GovernanceClient({
   rpcUrl: "https://soroban-testnet.stellar.org",
@@ -216,7 +216,7 @@ Errors returned by the contract decode into a typed `GovernanceContractError`
 carrying the `GovernanceError` discriminant and its symbolic name:
 
 ```ts
-import { GovernanceContractError } from "@soroban-amm/sdk";
+import { GovernanceContractError } from "@astrix/sdk";
 
 try {
   await gov.getProposal(999);

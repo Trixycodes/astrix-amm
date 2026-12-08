@@ -48,7 +48,7 @@ concurrency:
 jobs:
   smoke-test:
     # Forks have neither the secret nor a reason to run this on their pushes.
-    if: github.event_name == 'workflow_dispatch' || github.repository == 'promisszn/soroban-amm'
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'Trixycodes/astrix-amm'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -195,7 +195,7 @@ jobs:
     needs: smoke-test
     if: >-
       always()
-      && github.repository == 'promisszn/soroban-amm'
+      && github.repository == 'Trixycodes/astrix-amm'
       && (needs.smoke-test.result == 'success' || needs.smoke-test.result == 'failure')
     runs-on: ubuntu-latest
     permissions:

@@ -1,5 +1,5 @@
 /**
- * Shared TypeScript types for the Soroban AMM SDK — Issue #104
+ * Shared TypeScript types for the Astrix AMM SDK — Issue #104
  */
 
 /** Network configuration for the SDK. */

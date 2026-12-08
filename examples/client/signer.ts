@@ -1,5 +1,5 @@
-import { keypairSigner } from "@soroban-amm/sdk";
-import type { Signer } from "@soroban-amm/sdk";
+import { keypairSigner } from "@astrix/sdk";
+import type { Signer } from "@astrix/sdk";
 
 /** Load the testnet signing key without logging or exposing the secret. */
 export function makeKeypairSigner(): Signer {

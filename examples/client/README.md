@@ -1,6 +1,6 @@
-# Soroban AMM TypeScript client example
+# Astrix AMM TypeScript client example
 
-This example targets **Soroban Testnet** and uses the local `@soroban-amm/sdk` package rather than hand-encoding contract calls. It demonstrates the full lifecycle: reading pool state, quoting a swap with `simulateSwap`, applying slippage and deadline bounds, signing and submitting the swap via `AmmPool.swap`, and reading LP balances. Add-liquidity and remove-liquidity follow the same signed flow and are opt-in via environment variables.
+This example targets **Soroban Testnet** and uses the local `@astrix/sdk` package rather than hand-encoding contract calls. It demonstrates the full lifecycle: reading pool state, quoting a swap with `simulateSwap`, applying slippage and deadline bounds, signing and submitting the swap via `AmmPool.swap`, and reading LP balances. Add-liquidity and remove-liquidity follow the same signed flow and are opt-in via environment variables.
 
 ## Install and build
 

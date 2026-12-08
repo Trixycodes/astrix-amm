@@ -1,6 +1,6 @@
 # Flash Loan Receiver Reference Implementation
 
-A reference implementation of a Soroban AMM flash loan receiver, demonstrating safe usage patterns, authentication requirements, common pitfalls, and testing strategies.
+A reference implementation of a Astrix AMM flash loan receiver, demonstrating safe usage patterns, authentication requirements, common pitfalls, and testing strategies.
 
 ## What is a flash loan?
 
@@ -312,7 +312,7 @@ fn on_flash_loan(
 
 ## Related resources
 
-- [Soroban AMM Contracts](../../contracts/amm)
+- [Astrix AMM Contracts](../../contracts/amm)
 - [AMM SDK](../../contracts/amm-sdk)
 - [Event Schema Versioning](../../docs/event-schema-versioning.md)
 - [Flash Loan Economics](https://docs.aave.com/developers/guides/flash-loans)

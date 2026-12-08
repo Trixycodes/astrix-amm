@@ -1,7 +1,7 @@
 {
-  "name": "@soroban-amm/sdk",
+  "name": "@astrix/sdk",
   "version": "0.1.0",
-  "description": "TypeScript/JavaScript SDK for the Soroban AMM contract",
+  "description": "TypeScript/JavaScript SDK for the Astrix AMM contract",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

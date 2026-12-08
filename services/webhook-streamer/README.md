@@ -1,6 +1,6 @@
 # webhook-streamer
 
-Push-based event streaming microservice for the Soroban AMM (issue #306).
+Push-based event streaming microservice for the Astrix AMM (issue #306).
 
 Subscribes to Soroban contract events via Stellar RPC's `getEvents` method
 and fans them out to registered HTTP webhooks.  Eliminates the need for

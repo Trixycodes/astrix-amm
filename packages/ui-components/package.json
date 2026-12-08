@@ -1,7 +1,7 @@
 {
-  "name": "@soroban-amm/ui-components",
+  "name": "@astrix/ui-components",
   "version": "0.1.0",
-  "description": "Reusable React UI components for Soroban AMM position management",
+  "description": "Reusable React UI components for Astrix AMM position management",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
