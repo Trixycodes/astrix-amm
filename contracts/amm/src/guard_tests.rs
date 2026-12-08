@@ -21,10 +21,14 @@ const DEADLINE_TESTS: &[(&str, &str)] = &[
     ("swap", "test_deadline_swap_at_now"),
     ("swap_exact_out", "test_deadline_swap_exact_out_at_now"),
     ("swap_fot", "test_deadline_swap_fot_at_now"),
-        ("add_liquidity_fot",
+    (
+        "add_liquidity_fot",
         "test_deadline_add_liquidity_fot_at_now",
     ),
-    ("add_liquidity_single", "test_deadline_add_liquidity_single_at_now"),
+    (
+        "add_liquidity_single",
+        "test_deadline_add_liquidity_single_at_now",
+    ),
 ];
 
 const LEDGER_NOW: u64 = 12_345;
@@ -125,6 +129,14 @@ fn add_liquidity_fot_deadline_call(deadline: u64) -> DeadlineCall<i128> {
         .try_add_liquidity_fot(&provider, &1_000_000, &1_000_000, &0, &0, &0, &deadline)
 }
 
+fn add_liquidity_single_deadline_call(deadline: u64) -> DeadlineCall<i128> {
+    let (ts, _) = seeded_pool();
+    let provider = Address::generate(&ts.env);
+    StellarAssetClient::new(&ts.env, &ts.ta_addr).mint(&provider, &100_000);
+    AmmPoolClient::new(&ts.env, &ts.amm_addr)
+        .try_add_liquidity_single(&provider, &ts.ta_addr, &100_000, &0, &deadline)
+}
+
 macro_rules! deadline_boundary_tests {
     ($expired:ident, $at_now:ident, $future:ident, $call:ident) => {
         #[test]
@@ -185,6 +197,12 @@ deadline_boundary_tests!(
     test_deadline_add_liquidity_fot_at_now,
     test_deadline_add_liquidity_fot_one_second_future,
     add_liquidity_fot_deadline_call
+);
+deadline_boundary_tests!(
+    test_deadline_add_liquidity_single_expired,
+    test_deadline_add_liquidity_single_at_now,
+    test_deadline_add_liquidity_single_one_second_future,
+    add_liquidity_single_deadline_call
 );
 
 #[test]
