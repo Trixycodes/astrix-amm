@@ -29,8 +29,6 @@ A full-stack AMM protocol built on Stellar's Soroban smart contract platform. Sh
 
 ---
 
-> **Astrix AMM** is a personal fork of [Soroban AMM](https://github.com/promisszn/soroban-amm) by Promise Olayinka and contributors. The fork keeps the original Git history and credits, and adds pool statistics, donation/skim recovery, single-sided deposits, TWAP observations, referral rewards, and matching SDK/service support. See [AUTHORS.md](AUTHORS.md) for attribution.
-
 ---
 
 ## 📖 Overview
