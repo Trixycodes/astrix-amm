@@ -274,6 +274,31 @@ pub struct PoolInfo {
     pub lp_rebate_bps: i128,
 }
 
+/// Preview of an `add_liquidity` call, returned by `quote_add_liquidity`.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddLiquidityQuote {
+    /// LP shares the provider would receive.
+    pub shares: i128,
+    /// Amounts the pool would actually retain.
+    pub amount_a: i128,
+    pub amount_b: i128,
+    /// Amounts that would be refunded because they exceed the pool ratio.
+    pub refund_a: i128,
+    pub refund_b: i128,
+}
+
+/// Preview of a `remove_liquidity` call, returned by `quote_remove_liquidity`.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveLiquidityQuote {
+    /// Shares that would be burned.
+    pub shares: i128,
+    /// Token amounts that would be returned.
+    pub amount_a: i128,
+    pub amount_b: i128,
+}
+
 /// Lifetime activity counters for a pool, returned by `get_stats`.
 ///
 /// The counters are monotonically increasing and survive pause / circuit
@@ -3304,6 +3329,82 @@ impl AmmPool {
         }
     }
 
+    /// Preview an `add_liquidity` call without changing state.
+    ///
+    /// Applies the same share and refund arithmetic as `add_liquidity`, so a
+    /// UI or router can show the exact amounts retained, refunded and minted
+    /// before asking the provider to sign. The quote is a snapshot: it is
+    /// valid only for the reserves at the time of the call.
+    pub fn quote_add_liquidity(
+        env: Env,
+        amount_a: i128,
+        amount_b: i128,
+    ) -> Result<AddLiquidityQuote, AmmError> {
+        Self::extend_ttl(&env);
+        if amount_a <= 0 || amount_b <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        let reserve_a = Self::get_reserve_a(env.clone());
+        let reserve_b = Self::get_reserve_b(env.clone());
+        let total_shares = Self::get_total_shares(env.clone());
+
+        let (shares, _locked) = Self::compute_liquidity_mint(
+            &env,
+            amount_a,
+            amount_b,
+            reserve_a,
+            reserve_b,
+            total_shares,
+            0,
+        )?;
+        let (used_a, used_b) = Self::compute_liquidity_amounts_used(
+            &env,
+            amount_a,
+            amount_b,
+            reserve_a,
+            reserve_b,
+            total_shares,
+            shares,
+        );
+        Ok(AddLiquidityQuote {
+            shares,
+            amount_a: used_a,
+            amount_b: used_b,
+            refund_a: amount_a - used_a,
+            refund_b: amount_b - used_b,
+        })
+    }
+
+    /// Preview a `remove_liquidity` call without changing state.
+    ///
+    /// Returns the token amounts a pro-rata withdrawal of `shares` would pay
+    /// out at the current reserves. The quote is the same arithmetic the
+    /// withdrawal executes, so `min_a` / `min_b` guards can be derived from it
+    /// directly.
+    pub fn quote_remove_liquidity(
+        env: Env,
+        shares: i128,
+    ) -> Result<RemoveLiquidityQuote, AmmError> {
+        Self::extend_ttl(&env);
+        if shares <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        let total_shares = Self::get_total_shares(env.clone());
+        if total_shares <= 0 {
+            return Err(AmmError::EmptyPool);
+        }
+        if shares > total_shares {
+            return Err(AmmError::InsufficientShares);
+        }
+        let reserve_a = Self::get_reserve_a(env.clone());
+        let reserve_b = Self::get_reserve_b(env.clone());
+        Ok(RemoveLiquidityQuote {
+            shares,
+            amount_a: shares * reserve_a / total_shares,
+            amount_b: shares * reserve_b / total_shares,
+        })
+    }
+
     /// Return the pool's actual token balances, including accrued protocol
     /// fees and any tokens sent directly to the contract.
     ///
@@ -4091,6 +4192,10 @@ mod recovery_tests;
 // Astrix: share-less donations.
 #[cfg(test)]
 mod donation_tests;
+
+// Astrix: liquidity quote previews.
+#[cfg(test)]
+mod quote_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]
