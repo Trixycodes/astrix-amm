@@ -79,6 +79,17 @@ const MAX_EMERGENCY_DELAY_SECS: u64 = 7 * 24 * 60 * 60; // 7 days
 const PROPOSAL_TTL_THRESHOLD: u32 = 200_000;
 const PROPOSAL_TTL_EXTEND_TO: u32 = 400_000;
 
+/// Number of TWAP observations kept. A ring buffer of this many samples covers
+/// hours of history on a busy pool while writing only one small entry (instead
+/// of a whole vector) per reserve-mutating operation.
+const TWAP_OBSERVATION_CAP: u32 = 64;
+
+/// Persistent-storage TTL bounds (in ledgers) for TWAP observations. Roughly a
+/// week at five-second ledgers, so history survives quiet periods and can be
+/// extended by any later observation or read.
+const OBSERVATION_TTL_THRESHOLD: u32 = 100_000;
+const OBSERVATION_TTL_EXTEND_TO: u32 = 300_000;
+
 // ── Typed errors ─────────────────────────────────────────────────────────────
 
 #[contracterror]
@@ -253,6 +264,14 @@ pub enum DataKey {
     FeeVolumeB,
     /// Ledger timestamp of the most recent successful swap (0 = none).
     LastSwapAt,
+
+    // Astrix: TWAP observation ring buffer.
+    /// Number of live observations (capped at `TWAP_OBSERVATION_CAP`).
+    ObservationCount,
+    /// Ring-buffer index of the oldest live observation.
+    ObservationHead,
+    /// Observation stored at a ring-buffer index (persistent storage).
+    Observation(u32),
 }
 
 // ── Pool info returned by `get_info` ─────────────────────────────────────────
@@ -272,6 +291,30 @@ pub struct PoolInfo {
     pub protocol_fee_bps: i128,
     /// Issue #292: fraction of protocol fee rebated back to LP reserves (bps).
     pub lp_rebate_bps: i128,
+}
+
+/// A single TWAP sample: cumulative prices at a ledger timestamp.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct PriceObservation {
+    pub timestamp: u64,
+    /// Cumulative price of `token_a` in `token_b`, scaled by 1e6 per second.
+    pub cumulative_a: i128,
+    /// Cumulative price of `token_b` in `token_a`, scaled by 1e6 per second.
+    pub cumulative_b: i128,
+}
+
+/// Time-weighted average price over a window, returned by `observe`.
+#[contracttype]
+#[derive(Debug, Clone, PartialEq)]
+pub struct TwapQuote {
+    /// Average price of `token_a` in `token_b`, scaled by 1e6.
+    pub price_a: i128,
+    /// Average price of `token_b` in `token_a`, scaled by 1e6.
+    pub price_b: i128,
+    /// Window actually averaged, in seconds. Shorter than requested when the
+    /// buffer does not reach as far back; callers should check this value.
+    pub window_secs: u64,
 }
 
 /// Preview of an `add_liquidity` call, returned by `quote_add_liquidity`.
@@ -640,6 +683,13 @@ impl AmmPool {
         env.storage()
             .instance()
             .set(&DataKey::MaxOracleDeviationBps, &500_i128);
+        // Astrix: TWAP observation ring starts empty.
+        env.storage()
+            .instance()
+            .set(&DataKey::ObservationCount, &0_u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::ObservationHead, &0_u32);
         // Astrix: activity statistics start at zero.
         env.storage().instance().set(&DataKey::TotalSwaps, &0_u64);
         env.storage().instance().set(&DataKey::VolumeA, &0_i128);
@@ -1988,19 +2038,19 @@ impl AmmPool {
             .unwrap_or(now);
         let reserve_a = Self::get_reserve_a(env.clone());
         let reserve_b = Self::get_reserve_b(env.clone());
+        let mut cum_a: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PriceCumulativeA)
+            .unwrap_or(0);
+        let mut cum_b: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PriceCumulativeB)
+            .unwrap_or(0);
         if now > last {
             if reserve_a > 0 && reserve_b > 0 {
                 let elapsed = (now - last) as i128;
-                let mut cum_a: i128 = env
-                    .storage()
-                    .instance()
-                    .get(&DataKey::PriceCumulativeA)
-                    .unwrap_or(0);
-                let mut cum_b: i128 = env
-                    .storage()
-                    .instance()
-                    .get(&DataKey::PriceCumulativeB)
-                    .unwrap_or(0);
                 // Use wrapping_add so overflow is defined and consumers can handle it via
                 // unsigned subtraction: (now - then) as u128 gives the correct delta.
                 cum_a = cum_a.wrapping_add((reserve_b * 1_000_000 / reserve_a) * elapsed);
@@ -2014,7 +2064,208 @@ impl AmmPool {
             }
             env.storage().instance().set(&DataKey::LastTimestamp, &now);
         }
+        // Record even with zero reserves: the first deposit needs a baseline
+        // sample at its own timestamp, otherwise the earliest history a window
+        // can reach starts one operation later.
+        Self::record_observation(env, cum_a, cum_b);
         (reserve_a, reserve_b)
+    }
+
+    /// Append the current cumulative prices to the observation ring buffer.
+    ///
+    /// One entry is written per ledger: repeated checkpoints in the same
+    /// ledger overwrite the newest entry instead of filling the buffer with
+    /// zero-length samples. When the buffer is full the oldest entry is
+    /// recycled, so the write cost stays constant regardless of history size.
+    fn record_observation(env: &Env, cum_a: i128, cum_b: i128) {
+        let now = env.ledger().timestamp();
+        let mut count: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationCount)
+            .unwrap_or(0);
+        let mut head: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationHead)
+            .unwrap_or(0);
+
+        if count > 0 {
+            let newest = (head + count - 1) % TWAP_OBSERVATION_CAP;
+            let key = DataKey::Observation(newest);
+            let previous: Option<PriceObservation> = env.storage().persistent().get(&key);
+            if let Some(previous) = previous {
+                if previous.timestamp == now {
+                    let observation = PriceObservation {
+                        timestamp: now,
+                        cumulative_a: cum_a,
+                        cumulative_b: cum_b,
+                    };
+                    Self::write_observation(env, newest, &observation);
+                    return;
+                }
+            }
+        }
+
+        let index = if count < TWAP_OBSERVATION_CAP {
+            (head + count) % TWAP_OBSERVATION_CAP
+        } else {
+            head
+        };
+        let observation = PriceObservation {
+            timestamp: now,
+            cumulative_a: cum_a,
+            cumulative_b: cum_b,
+        };
+        Self::write_observation(env, index, &observation);
+
+        if count < TWAP_OBSERVATION_CAP {
+            count += 1;
+        } else {
+            head = (head + 1) % TWAP_OBSERVATION_CAP;
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::ObservationCount, &count);
+        env.storage()
+            .instance()
+            .set(&DataKey::ObservationHead, &head);
+    }
+
+    fn write_observation(env: &Env, index: u32, observation: &PriceObservation) {
+        let key = DataKey::Observation(index);
+        env.storage().persistent().set(&key, observation);
+        env.storage().persistent().extend_ttl(
+            &key,
+            OBSERVATION_TTL_THRESHOLD,
+            OBSERVATION_TTL_EXTEND_TO,
+        );
+    }
+
+    /// Return every live observation, oldest first.
+    ///
+    /// Exposed for indexers and for UIs that plot the pool's price history;
+    /// `observe` is the cheaper call when only one window is needed.
+    pub fn get_observations(env: Env) -> soroban_sdk::Vec<PriceObservation> {
+        Self::extend_ttl(&env);
+        let count: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationCount)
+            .unwrap_or(0);
+        let head: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationHead)
+            .unwrap_or(0);
+        let mut observations = soroban_sdk::Vec::new(&env);
+        for offset in 0..count {
+            let index = (head + offset) % TWAP_OBSERVATION_CAP;
+            let key = DataKey::Observation(index);
+            if let Some(observation) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, PriceObservation>(&key)
+            {
+                observations.push_back(observation);
+            }
+        }
+        observations
+    }
+
+    /// Time-weighted average price over the last `window_secs` seconds.
+    ///
+    /// Uses the observation ring buffer rather than a single spot reading, so
+    /// a brief manipulation cannot set the reported price the way it can move
+    /// `price_ratio`. The window starts at the newest observation at or before
+    /// `now - window_secs`; when the buffer does not reach that far back the
+    /// window is truncated and `TwapQuote::window_secs` reports the length
+    /// actually averaged. Callers that need a minimum window must compare it.
+    ///
+    /// Returns `EmptyPool` when the pool has no usable observation history
+    /// (for example an untouched pool, or a window shorter than the ledger
+    /// time elapsed since the only sample).
+    pub fn observe(env: Env, window_secs: u64) -> Result<TwapQuote, AmmError> {
+        Self::extend_ttl(&env);
+        if window_secs == 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        let count: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationCount)
+            .unwrap_or(0);
+        if count == 0 {
+            return Err(AmmError::EmptyPool);
+        }
+        let head: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ObservationHead)
+            .unwrap_or(0);
+        let now = env.ledger().timestamp();
+        let target = now.saturating_sub(window_secs);
+
+        let mut oldest: Option<PriceObservation> = None;
+        let mut chosen: Option<PriceObservation> = None;
+        for offset in 0..count {
+            let index = (head + offset) % TWAP_OBSERVATION_CAP;
+            let key = DataKey::Observation(index);
+            let observation: PriceObservation = env
+                .storage()
+                .persistent()
+                .get(&key)
+                .ok_or(AmmError::EmptyPool)?;
+            if oldest.is_none() {
+                oldest = Some(observation.clone());
+            }
+            if observation.timestamp <= target {
+                chosen = Some(observation);
+            } else {
+                break;
+            }
+        }
+
+        let start = chosen.or(oldest).ok_or(AmmError::EmptyPool)?;
+        if now <= start.timestamp {
+            return Err(AmmError::EmptyPool);
+        }
+
+        // Extrapolate the stored cumulative price to `now` at the current
+        // spot price: reserves have not changed since the last checkpoint.
+        let last_timestamp: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LastTimestamp)
+            .unwrap_or(now);
+        let mut cum_a: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PriceCumulativeA)
+            .unwrap_or(0);
+        let mut cum_b: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::PriceCumulativeB)
+            .unwrap_or(0);
+        if now > last_timestamp {
+            let reserve_a = Self::get_reserve_a(env.clone());
+            let reserve_b = Self::get_reserve_b(env.clone());
+            if reserve_a > 0 && reserve_b > 0 {
+                let elapsed = (now - last_timestamp) as i128;
+                cum_a = cum_a.wrapping_add((reserve_b * 1_000_000 / reserve_a) * elapsed);
+                cum_b = cum_b.wrapping_add((reserve_a * 1_000_000 / reserve_b) * elapsed);
+            }
+        }
+
+        let elapsed = (now - start.timestamp) as u128;
+        let price_a = (cum_a.wrapping_sub(start.cumulative_a) as u128 / elapsed) as i128;
+        let price_b = (cum_b.wrapping_sub(start.cumulative_b) as u128 / elapsed) as i128;
+        Ok(TwapQuote {
+            price_a,
+            price_b,
+            window_secs: elapsed as u64,
+        })
     }
 
     /// Update the TWAL liquidity accumulator (sqrt(reserve_a * reserve_b) * elapsed).
@@ -4375,6 +4626,10 @@ mod quote_tests;
 // Astrix: single-sided deposits.
 #[cfg(test)]
 mod single_sided_tests;
+
+// Astrix: TWAP observation ring buffer.
+#[cfg(test)]
+mod twap_observe_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]
