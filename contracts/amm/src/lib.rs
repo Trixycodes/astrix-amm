@@ -2177,6 +2177,181 @@ impl AmmPool {
         Ok(shares_to_provider)
     }
 
+    /// Deposit a single token and receive LP shares.
+    ///
+    /// The pool swaps half of `amount_in` for the other token internally and
+    /// then deposits both sides, so a provider only needs to hold one asset.
+    /// Any amount that does not fit the pool ratio after the swap is refunded,
+    /// exactly like `add_liquidity`. The internal swap pays the normal swap fee
+    /// and protocol fee, and is counted in the pool statistics.
+    ///
+    /// The pool must already hold liquidity: a first deposit has no price to
+    /// swap against, so seed the pool with `add_liquidity` first.
+    ///
+    /// # Parameters
+    /// - `provider` – Address funding the deposit; must authorise the call.
+    /// - `token_in` – `token_a` or `token_b`; the only token deposited.
+    /// - `amount_in` – Amount of `token_in` to spend. Must be positive.
+    /// - `min_shares` – Minimum LP shares to mint (slippage guard).
+    /// - `deadline` – Latest ledger timestamp at which this call is valid.
+    ///
+    /// # Returns
+    /// The LP shares minted to `provider`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_liquidity_single(
+        env: Env,
+        provider: Address,
+        token_in: Address,
+        amount_in: i128,
+        min_shares: i128,
+        deadline: u64,
+    ) -> Result<i128, AmmError> {
+        Self::extend_ttl(&env);
+        if Self::is_drained(env.clone()) {
+            return Err(AmmError::PoolDrained);
+        }
+        if deadline < env.ledger().timestamp() {
+            return Err(AmmError::DeadlineExceeded);
+        }
+        if Self::is_paused(env.clone()) {
+            return Err(AmmError::Paused);
+        }
+        let _guard = ReentrancyGuard::acquire(&env)?;
+        provider.require_auth();
+        if amount_in <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+
+        let (reserve_a, reserve_b) = Self::checkpoint_oracles(&env);
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        let is_token_a = token_in == token_a;
+        if !is_token_a && token_in != token_b {
+            return Err(AmmError::InvalidToken);
+        }
+        let total_shares = Self::get_total_shares(env.clone());
+        if total_shares == 0 || reserve_a <= 0 || reserve_b <= 0 {
+            return Err(AmmError::EmptyPool);
+        }
+
+        // Swap half of the deposit for the other side. The output never leaves
+        // the contract: it becomes the second leg of the deposit below.
+        let swap_in = amount_in / 2;
+        if swap_in <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        let (reserve_in, reserve_out) = if is_token_a {
+            (reserve_a, reserve_b)
+        } else {
+            (reserve_b, reserve_a)
+        };
+        let fee_bps: i128 = Self::read_fee_bps(&env)?;
+        let amount_in_with_fee = swap_in * (10_000 - fee_bps);
+        let amount_out =
+            amount_in_with_fee * reserve_out / (reserve_in * 10_000 + amount_in_with_fee);
+        if amount_out <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        if amount_out >= reserve_out {
+            return Err(AmmError::InsufficientLiquidity);
+        }
+
+        // Protocol fee on the internal swap, mirroring `swap`.
+        let protocol_fee_bps: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ProtocolFeeBps)
+            .unwrap_or(0);
+        let protocol_fee = protocol_fee_bps * swap_in / 10_000;
+        let lp_rebate_bps: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::LpRebateBps)
+            .unwrap_or(0);
+        let lp_rebate = protocol_fee * lp_rebate_bps / 10_000;
+        let net_protocol_fee = protocol_fee - lp_rebate;
+
+        // Reserves after the internal swap.
+        let (post_swap_a, post_swap_b) = if is_token_a {
+            (
+                reserve_a + swap_in - net_protocol_fee,
+                reserve_b - amount_out,
+            )
+        } else {
+            (
+                reserve_a - amount_out,
+                reserve_b + swap_in - net_protocol_fee,
+            )
+        };
+
+        // Both sides of the deposit. `remaining` is the unspent part of the
+        // input token; the swap output forms the other side.
+        let remaining = amount_in - swap_in;
+        let (deposit_a, deposit_b) = if is_token_a {
+            (remaining, amount_out)
+        } else {
+            (amount_out, remaining)
+        };
+
+        let shares =
+            (deposit_a * total_shares / post_swap_a).min(deposit_b * total_shares / post_swap_b);
+        if shares <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        if shares < min_shares {
+            return Err(AmmError::SlippageExceeded);
+        }
+
+        let used_a = Self::ceil_share_backing(&env, shares, post_swap_a, total_shares);
+        let used_b = Self::ceil_share_backing(&env, shares, post_swap_b, total_shares);
+        let refund_a = deposit_a - used_a;
+        let refund_b = deposit_b - used_b;
+
+        // Pull the full input in, then refund the unused remainder.
+        let pool = env.current_contract_address();
+        SepTokenClient::new(&env, &token_in).transfer(&provider, &pool, &amount_in);
+        if refund_a > 0 {
+            SepTokenClient::new(&env, &token_a).transfer(&pool, &provider, &refund_a);
+        }
+        if refund_b > 0 {
+            SepTokenClient::new(&env, &token_b).transfer(&pool, &provider, &refund_b);
+        }
+
+        env.storage()
+            .instance()
+            .set(&DataKey::ReserveA, &(post_swap_a + used_a));
+        env.storage()
+            .instance()
+            .set(&DataKey::ReserveB, &(post_swap_b + used_b));
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalShares, &(total_shares + shares));
+        if net_protocol_fee > 0 {
+            let fee_key = if is_token_a {
+                DataKey::AccruedFeeA
+            } else {
+                DataKey::AccruedFeeB
+            };
+            let accrued: i128 = env.storage().instance().get(&fee_key).unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&fee_key, &(accrued + net_protocol_fee));
+        }
+
+        let lp_token = Self::read_lp_token(&env)?;
+        LpTokenClient::new(&env, &lp_token).mint(&provider, &shares);
+
+        Self::record_swap(&env, &token_in, swap_in, swap_in * fee_bps / 10_000);
+
+        soroban_amm_sdk::emit_versioned_event!(
+            env,
+            (Symbol::new(&env, "add_liq_single"), provider),
+            (token_in, amount_in, shares, refund_a, refund_b)
+        );
+
+        Ok(shares)
+    }
+
     /// Withdraw liquidity from the pool by burning LP shares.
     ///
     /// Burns exactly `shares` LP tokens held by `provider` and transfers a
@@ -4196,6 +4371,10 @@ mod donation_tests;
 // Astrix: liquidity quote previews.
 #[cfg(test)]
 mod quote_tests;
+
+// Astrix: single-sided deposits.
+#[cfg(test)]
+mod single_sided_tests;
 
 // Non-positive amount and multisig emergency-withdraw guards (#1576).
 #[cfg(test)]

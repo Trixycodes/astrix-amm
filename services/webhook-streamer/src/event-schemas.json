@@ -342,6 +342,20 @@
               "amount_b"
             ]
           }
+        ],
+        "add_liq_single": [
+          {
+            "version": 1,
+            "topics": 2,
+            "shape": "tuple",
+            "fields": [
+              "token_in",
+              "amount_in",
+              "shares_minted",
+              "refund_a",
+              "refund_b"
+            ]
+          }
         ]
       }
     },
