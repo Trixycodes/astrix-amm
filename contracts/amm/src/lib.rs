@@ -3904,6 +3904,57 @@ impl AmmPool {
         })
     }
 
+    /// Preview a `remove_liquidity_one_sided` call without changing state.
+    ///
+    /// Returns the total amount of `token_out` the provider would receive for
+    /// burning `shares`, including the proceeds of the internal swap. It is
+    /// the same arithmetic the withdrawal executes, so a UI can set
+    /// `min_out` from it directly.
+    pub fn quote_remove_liquidity_one_sided(
+        env: Env,
+        shares: i128,
+        token_out: Address,
+    ) -> Result<i128, AmmError> {
+        Self::extend_ttl(&env);
+        if shares <= 0 {
+            return Err(AmmError::ZeroAmount);
+        }
+        let token_a = Self::read_token_a(&env)?;
+        let token_b = Self::read_token_b(&env)?;
+        if token_out != token_a && token_out != token_b {
+            return Err(AmmError::InvalidToken);
+        }
+        let total_shares = Self::get_total_shares(env.clone());
+        if total_shares <= 0 {
+            return Err(AmmError::EmptyPool);
+        }
+        if shares > total_shares {
+            return Err(AmmError::InsufficientShares);
+        }
+        let reserve_a = Self::get_reserve_a(env.clone());
+        let reserve_b = Self::get_reserve_b(env.clone());
+        let withdraw_a = shares * reserve_a / total_shares;
+        let withdraw_b = shares * reserve_b / total_shares;
+        let fee_bps: i128 = Self::read_fee_bps(&env)?;
+
+        let total_out = if token_out == token_a {
+            let new_reserve_a = reserve_a - withdraw_a;
+            let new_reserve_b = reserve_b - withdraw_b;
+            let swap_with_fee = withdraw_b * (10_000 - fee_bps);
+            let swap_output =
+                swap_with_fee * new_reserve_a / (new_reserve_b * 10_000 + swap_with_fee);
+            withdraw_a + swap_output
+        } else {
+            let new_reserve_a = reserve_a - withdraw_a;
+            let new_reserve_b = reserve_b - withdraw_b;
+            let swap_with_fee = withdraw_a * (10_000 - fee_bps);
+            let swap_output =
+                swap_with_fee * new_reserve_b / (new_reserve_a * 10_000 + swap_with_fee);
+            withdraw_b + swap_output
+        };
+        Ok(total_out)
+    }
+
     /// Return the pool's actual token balances, including accrued protocol
     /// fees and any tokens sent directly to the contract.
     ///

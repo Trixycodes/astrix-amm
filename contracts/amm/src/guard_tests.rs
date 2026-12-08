@@ -21,10 +21,10 @@ const DEADLINE_TESTS: &[(&str, &str)] = &[
     ("swap", "test_deadline_swap_at_now"),
     ("swap_exact_out", "test_deadline_swap_exact_out_at_now"),
     ("swap_fot", "test_deadline_swap_fot_at_now"),
-    (
-        "add_liquidity_fot",
+        ("add_liquidity_fot",
         "test_deadline_add_liquidity_fot_at_now",
     ),
+    ("add_liquidity_single", "test_deadline_add_liquidity_single_at_now"),
 ];
 
 const LEDGER_NOW: u64 = 12_345;
