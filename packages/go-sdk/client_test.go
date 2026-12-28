@@ -791,6 +791,13 @@ func decodeSimulatedInvocation(t *testing.T, rec *recordedRPC) (string, string, 
 	if !ok {
 		t.Fatal("simulateTransaction was never called")
 	}
+	return decodeInvocationParams(t, rawParams)
+}
+
+// decodeInvocationParams decodes the contract, method and arguments of the
+// invocation in a simulateTransaction request's params.
+func decodeInvocationParams(t *testing.T, rawParams json.RawMessage) (string, string, []ScValue) {
+	t.Helper()
 	var params struct {
 		Transaction string `json:"transaction"`
 	}
@@ -970,6 +977,296 @@ func TestRemoveLiquidityOneSidedEncodesMethodAndArgumentOrder(t *testing.T) {
 	}
 	for i := range wantArgs {
 		assertScValEqual(t, gotArgs[i], wantArgs[i])
+	}
+}
+
+// oneSidedPool is a recorded RPC backend for one pool that answers
+// quote_remove_liquidity_one_sided and remove_liquidity_one_sided with the
+// contract's own arithmetic, applied to the arguments the client actually
+// sent. The amount the last withdrawal simulation computed is what
+// getTransaction reports as the confirmed return value.
+type oneSidedPool struct {
+	poolID, tokenA, tokenB string
+	reserveA, reserveB     *big.Int
+	totalShares, feeBps    *big.Int
+
+	quoteCalls int
+	withdrawn  *big.Int
+}
+
+func newOneSidedPool(t *testing.T) *oneSidedPool {
+	return &oneSidedPool{
+		poolID:      distinctStrkey(t, 11, StrkeyContract),
+		tokenA:      distinctStrkey(t, 12, StrkeyContract),
+		tokenB:      distinctStrkey(t, 13, StrkeyContract),
+		reserveA:    big.NewInt(1_000_000),
+		reserveB:    big.NewInt(2_000_000),
+		totalShares: big.NewInt(1_414_213),
+		feeBps:      big.NewInt(30),
+	}
+}
+
+// amountOut mirrors quote_remove_liquidity_one_sided in contracts/amm: a
+// pro-rata withdrawal, then the other token swapped into tokenOut against the
+// reduced reserves with the pool fee applied.
+func (p *oneSidedPool) amountOut(shares *big.Int, tokenOut string) (*big.Int, error) {
+	if shares.Sign() <= 0 {
+		return nil, DecodeContractError("Error(Contract, #8)")
+	}
+	if tokenOut != p.tokenA && tokenOut != p.tokenB {
+		return nil, DecodeContractError("Error(Contract, #9)")
+	}
+	if shares.Cmp(p.totalShares) > 0 {
+		return nil, DecodeContractError("Error(Contract, #3)")
+	}
+	withdrawA := new(big.Int).Quo(new(big.Int).Mul(shares, p.reserveA), p.totalShares)
+	withdrawB := new(big.Int).Quo(new(big.Int).Mul(shares, p.reserveB), p.totalShares)
+	newReserveA := new(big.Int).Sub(p.reserveA, withdrawA)
+	newReserveB := new(big.Int).Sub(p.reserveB, withdrawB)
+
+	kept, swapped, reserveOut, reserveIn := withdrawA, withdrawB, newReserveA, newReserveB
+	if tokenOut == p.tokenB {
+		kept, swapped, reserveOut, reserveIn = withdrawB, withdrawA, newReserveB, newReserveA
+	}
+	withFee := new(big.Int).Mul(swapped, new(big.Int).Sub(big.NewInt(10_000), p.feeBps))
+	denominator := new(big.Int).Add(new(big.Int).Mul(reserveIn, big.NewInt(10_000)), withFee)
+	swapOut := new(big.Int).Quo(new(big.Int).Mul(withFee, reserveOut), denominator)
+	return new(big.Int).Add(kept, swapOut), nil
+}
+
+func (p *oneSidedPool) rpc(t *testing.T) *recordedRPC {
+	return newRecordedRPC(t).
+		on("simulateTransaction", func(params json.RawMessage) (interface{}, *rpcError) {
+			pool, method, args := decodeInvocationParams(t, params)
+			if pool != p.poolID {
+				return map[string]interface{}{"error": "HostError: Error(Storage, MissingValue)"}, nil
+			}
+			var shares, minOut *big.Int
+			var tokenOut string
+			var err error
+			switch method {
+			case "quote_remove_liquidity_one_sided":
+				p.quoteCalls++
+				shares, err = args[0].BigInt()
+				if err == nil {
+					tokenOut, err = args[1].Address()
+				}
+			case "remove_liquidity_one_sided":
+				shares, err = args[1].BigInt()
+				if err == nil {
+					tokenOut, err = args[2].Address()
+				}
+				if err == nil {
+					minOut, err = args[3].BigInt()
+				}
+			default:
+				t.Errorf("unexpected method %q", method)
+				return map[string]interface{}{"error": "unexpected method"}, nil
+			}
+			if err != nil {
+				t.Errorf("decoding %s arguments: %v", method, err)
+				return map[string]interface{}{"error": err.Error()}, nil
+			}
+
+			out, err := p.amountOut(shares, tokenOut)
+			if err == nil && minOut != nil && out.Cmp(minOut) < 0 {
+				err = DecodeContractError("Error(Contract, #5)")
+			}
+			if err != nil {
+				var ce *ContractError
+				if errors.As(err, &ce) {
+					return map[string]interface{}{"error": "HostError: Error(Contract, #" + itoa(ce.Code) + ")"}, nil
+				}
+				return map[string]interface{}{"error": err.Error()}, nil
+			}
+			if method == "remove_liquidity_one_sided" {
+				p.withdrawn = out
+			}
+			return simulationOf(t, I128(out)), nil
+		}).
+		respond("sendTransaction", map[string]interface{}{"status": "PENDING", "hash": "abc123"}).
+		on("getTransaction", func(json.RawMessage) (interface{}, *rpcError) {
+			encoded, err := EncodeScValBase64(I128(p.withdrawn))
+			if err != nil {
+				t.Errorf("encoding return value: %v", err)
+			}
+			return map[string]interface{}{"status": "SUCCESS", "returnValue": encoded}, nil
+		})
+}
+
+func TestQuoteRemoveLiquidityOneSidedEncodesMethodAndArgumentOrder(t *testing.T) {
+	rec := newRecordedRPC(t).respond("simulateTransaction", simulationOf(t, I128(big.NewInt(10_562))))
+	c := newTestClient(t, rec, nil)
+
+	poolID := distinctStrkey(t, 9, StrkeyContract)
+	tokenOut := distinctStrkey(t, 10, StrkeyContract)
+	shares := big.NewInt(7_500)
+
+	quote, err := c.QuoteRemoveLiquidityOneSided(context.Background(), poolID, shares, tokenOut)
+	if err != nil {
+		t.Fatalf("QuoteRemoveLiquidityOneSided: %v", err)
+	}
+	if quote.Int64() != 10_562 {
+		t.Fatalf("quote = %s, want 10562", quote)
+	}
+	if len(rec.calls) != 1 || rec.calls[0] != "simulateTransaction" {
+		t.Fatalf("a quote must only simulate, saw %v", rec.calls)
+	}
+
+	gotPool, gotMethod, gotArgs := decodeSimulatedInvocation(t, rec)
+	if gotPool != poolID {
+		t.Fatalf("pool = %q, want %q", gotPool, poolID)
+	}
+	if gotMethod != "quote_remove_liquidity_one_sided" {
+		t.Fatalf("method = %q, want quote_remove_liquidity_one_sided", gotMethod)
+	}
+	wantArgs := []ScValue{I128(shares), Addr(tokenOut)}
+	if len(gotArgs) != len(wantArgs) {
+		t.Fatalf("arg count = %d, want %d", len(gotArgs), len(wantArgs))
+	}
+	for i := range wantArgs {
+		assertScValEqual(t, gotArgs[i], wantArgs[i])
+	}
+}
+
+func TestQuoteRemoveLiquidityOneSidedRejectsNonPositiveShares(t *testing.T) {
+	rec := newRecordedRPC(t)
+	c := newTestClient(t, rec, nil)
+
+	for name, shares := range map[string]*big.Int{
+		"nil":      nil,
+		"zero":     big.NewInt(0),
+		"negative": big.NewInt(-1),
+	} {
+		if _, err := c.QuoteRemoveLiquidityOneSided(context.Background(), zeroContract, shares, zeroContract); !errors.Is(err, ErrZeroAmount) {
+			t.Fatalf("%s shares: expected ErrZeroAmount, got %v", name, err)
+		}
+	}
+	if len(rec.calls) != 0 {
+		t.Fatalf("share validation must fail before any RPC call, saw %v", rec.calls)
+	}
+}
+
+func TestQuoteRemoveLiquidityOneSidedSurfacesContractErrors(t *testing.T) {
+	cases := map[string]struct {
+		code int
+		want error
+	}{
+		"more shares than the pool has": {3, ErrInsufficientShares},
+		"token not in the pool":         {9, ErrInvalidToken},
+		"empty pool":                    {10, ErrEmptyPool},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := newRecordedRPC(t).respond("simulateTransaction", map[string]interface{}{
+				"error": "HostError: Error(Contract, #" + itoa(tc.code) + ")",
+			})
+			c := newTestClient(t, rec, nil)
+
+			_, err := c.QuoteRemoveLiquidityOneSided(context.Background(), zeroContract, big.NewInt(1), zeroContract)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestRemoveLiquidityOneSidedPaysTheQuotedAmount(t *testing.T) {
+	pool := newOneSidedPool(t)
+	provider := distinctStrkey(t, 14, StrkeyAccount)
+	shares := big.NewInt(7_500)
+
+	cases := []struct {
+		name     string
+		tokenOut string
+		want     int64
+	}{
+		// 5303 A withdrawn, 10606 B swapped into 5259 A.
+		{"token A", pool.tokenA, 10_562},
+		// 10606 B withdrawn, 5303 A swapped into 10518 B.
+		{"token B", pool.tokenB, 21_124},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newTestClient(t, pool.rpc(t), &testSigner{addr: zeroAccount})
+			ctx := context.Background()
+
+			quote, err := c.QuoteRemoveLiquidityOneSided(ctx, pool.poolID, shares, tc.tokenOut)
+			if err != nil {
+				t.Fatalf("QuoteRemoveLiquidityOneSided: %v", err)
+			}
+			if quote.Int64() != tc.want {
+				t.Fatalf("quote = %s, want %d", quote, tc.want)
+			}
+
+			res, err := c.RemoveLiquidityOneSided(ctx, RemoveLiquidityOneSidedParams{
+				PoolID:   pool.poolID,
+				Provider: provider,
+				Shares:   shares,
+				TokenOut: tc.tokenOut,
+				MinOut:   quote,
+				Deadline: 1_900_000_000,
+			})
+			if err != nil {
+				t.Fatalf("RemoveLiquidityOneSided with MinOut set to the quote: %v", err)
+			}
+			if res.DecodedReturnValue == nil {
+				t.Fatalf("result has no decoded return value: %+v", res)
+			}
+			got, err := res.DecodedReturnValue.BigInt()
+			if err != nil {
+				t.Fatalf("decoding the withdrawal amount: %v", err)
+			}
+			if got.Cmp(quote) != 0 {
+				t.Fatalf("withdrew %s, but the preview quoted %s", got, quote)
+			}
+		})
+	}
+}
+
+func TestRemoveLiquidityOneSidedAboveQuoteIsSlippage(t *testing.T) {
+	pool := newOneSidedPool(t)
+	rec := pool.rpc(t)
+	c := newTestClient(t, rec, &testSigner{addr: zeroAccount})
+	ctx := context.Background()
+	shares := big.NewInt(70_710)
+
+	quote, err := c.QuoteRemoveLiquidityOneSided(ctx, pool.poolID, shares, pool.tokenB)
+	if err != nil {
+		t.Fatalf("QuoteRemoveLiquidityOneSided: %v", err)
+	}
+	if quote.Int64() != 194_726 {
+		t.Fatalf("quote = %s, want 194726", quote)
+	}
+
+	_, err = c.RemoveLiquidityOneSided(ctx, RemoveLiquidityOneSidedParams{
+		PoolID:   pool.poolID,
+		Provider: zeroAccount,
+		Shares:   shares,
+		TokenOut: pool.tokenB,
+		MinOut:   new(big.Int).Add(quote, big.NewInt(1)),
+		Deadline: 1_900_000_000,
+	})
+	if !errors.Is(err, ErrSlippageExceeded) {
+		t.Fatalf("MinOut one above the quote: expected ErrSlippageExceeded, got %v", err)
+	}
+	for _, method := range rec.calls {
+		if method == "sendTransaction" {
+			t.Fatal("a withdrawal that fails simulation must not be submitted")
+		}
+	}
+}
+
+func TestQuoteRemoveLiquidityOneSidedRejectsForeignToken(t *testing.T) {
+	pool := newOneSidedPool(t)
+	c := newTestClient(t, pool.rpc(t), nil)
+
+	foreign := distinctStrkey(t, 15, StrkeyContract)
+	if _, err := c.QuoteRemoveLiquidityOneSided(context.Background(), pool.poolID, big.NewInt(1), foreign); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("expected ErrInvalidToken, got %v", err)
+	}
+	if pool.quoteCalls != 1 {
+		t.Fatalf("quote simulations = %d, want 1", pool.quoteCalls)
 	}
 }
 

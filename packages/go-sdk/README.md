@@ -99,6 +99,7 @@ transaction, and none consumes fees.
 | `GetAmountOut(ctx, poolID, tokenIn, amountIn)` | `*big.Int` |
 | `GetAmountIn(ctx, poolID, tokenOut, amountOut)` | `*big.Int` |
 | `SharesOf(ctx, poolID, provider)` | `*big.Int` |
+| `QuoteRemoveLiquidityOneSided(ctx, poolID, shares, tokenOut)` | `*big.Int` — the total `tokenOut` a one-sided withdrawal of `shares` would pay now |
 
 `PoolInfo`'s fields mirror the contract's `PoolInfo` struct field for field.
 
@@ -143,6 +144,16 @@ quote, _ := client.SimulateSwap(ctx, poolID, tokenIn, amountIn)
 
 // 50 bps of tolerance.
 minOut := new(big.Int).Mul(quote.AmountOut, big.NewInt(9_950))
+minOut.Div(minOut, big.NewInt(10_000))
+```
+
+`RemoveLiquidityOneSided` has its own preview, which runs the same arithmetic
+as the withdrawal:
+
+```go
+out, _ := client.QuoteRemoveLiquidityOneSided(ctx, poolID, shares, tokenOut)
+
+minOut := new(big.Int).Mul(out, big.NewInt(9_950))
 minOut.Div(minOut, big.NewInt(10_000))
 ```
 

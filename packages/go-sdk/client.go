@@ -174,6 +174,16 @@ func (c *Client) SharesOf(ctx context.Context, poolID, provider string) (*big.In
 	return c.simulateBigInt(ctx, poolID, "shares_of", []ScValue{Addr(provider)})
 }
 
+// QuoteRemoveLiquidityOneSided previews RemoveLiquidityOneSided: the total
+// amount of tokenOut, including the internal swap's proceeds, that burning
+// shares would pay at the current reserves. Read-only. Derive MinOut from it.
+func (c *Client) QuoteRemoveLiquidityOneSided(ctx context.Context, poolID string, shares *big.Int, tokenOut string) (*big.Int, error) {
+	if err := requirePositive(shares, "shares"); err != nil {
+		return nil, err
+	}
+	return c.simulateBigInt(ctx, poolID, "quote_remove_liquidity_one_sided", []ScValue{I128(shares), Addr(tokenOut)})
+}
+
 // GetReserves returns both pool reserves. Read-only.
 func (c *Client) GetReserves(ctx context.Context, poolID string) (*Reserves, error) {
 	info, err := c.GetInfo(ctx, poolID)
